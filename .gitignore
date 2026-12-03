@@ -1,0 +1,23 @@
+# Gradle
+.gradle/
+.gradle-home/
+build/
+
+# IDE
+.idea/
+*.iml
+.vscode/
+
+# OS / logs
+*.log
+Thumbs.db
+.DS_Store
+
+# Local scratch artefacts
+.probe/
+untitled/
+.template-scratch/
+run*.txt
+compile_log.txt
+test_log.txt
+build_log.txt

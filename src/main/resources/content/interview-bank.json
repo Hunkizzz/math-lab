@@ -1,0 +1,762 @@
+[
+  {
+    "id": "java-core-immutability",
+    "category": "Java Core",
+    "level": 3,
+    "type": "THEORY",
+    "question": "Как сделать класс неизменяемым в Java и какие ловушки подстерегают?",
+    "answer": "Неизменяемость означает, что состояние объекта нельзя изменить после создания. Нужны private final поля, отсутствие сеттеров, защитные копии изменяемых аргументов и возвращаемых коллекций, аккуратная работа с наследованием. Одного final недостаточно: final-ссылка может указывать на изменяемый ArrayList, который кто угодно дополнит. Final-поля дают безопасную публикацию: после завершения конструктора значения видны другим потокам без синхронизации. Плюсы — потокобезопасность, возможность кешировать hashCode и свободно разделять объект между потоками, отсутствие побочных эффектов. Record упрощает создание таких носителей данных, но копии коллекций всё равно обязательны.",
+    "keywords": [
+      "final",
+      "defensive copy",
+      "hashcode",
+      "immutable",
+      "thread-safe"
+    ],
+    "followUps": [
+      "Почему final-поля гарантируют видимость без синхронизации?",
+      "Чем опасен изменяемый объект в качестве ключа HashMap?"
+    ]
+  },
+  {
+    "id": "java-core-equals-hashcode",
+    "category": "Java Core",
+    "level": 2,
+    "type": "THEORY",
+    "question": "Что произойдёт, если переопределить equals, но не hashCode?",
+    "answer": "Контракт equals и hashCode требует рефлексивности, симметричности, транзитивности, согласованности и равенства хешей у равных объектов. Если переопределить только equals, два равных объекта получат разные бакеты, и HashMap перестанет их находить: put создаст дубликат ключа, get вернёт null, а HashSet накопит логические дубликаты и потечёт по памяти. Поля, участвующие в equals, должны быть неизменяемыми, иначе ключ потеряется в мапе после мутации. При наследовании выбирайте getClass или instanceof осознанно: instanceof ломает симметричность в иерархии. Record генерирует оба метода согласованно, но для сущностей с id это не всегда то, что нужно.",
+    "keywords": [
+      "equals",
+      "hashcode",
+      "contract",
+      "hashmap",
+      "bucket"
+    ],
+    "followUps": [
+      "Почему getClass предпочтительнее instanceof в equals?",
+      "Что будет, если изменить поле ключа после вставки в HashMap?"
+    ]
+  },
+  {
+    "id": "java-core-generics-erasure",
+    "category": "Java Core",
+    "level": 4,
+    "type": "THEORY",
+    "question": "Как работает стирание типов и почему List<String> нельзя проверить в рантайме?",
+    "answer": "Стирание типов означает, что параметры типов существуют только на этапе компиляции: в байткоде List<String> и List<Integer> — это один и тот же List. Компилятор подставляет границы (Object или указанный bound), вставляет приведение типов и генерирует bridge-методы для корректного полиморфизма. Следствия: нельзя new T[], нельзя сделать instanceof List<String>, примитивы не могут быть параметрами типа, а смешивание raw-типов даёт unchecked-предупреждения и heap pollution. Wildcards решают проблему вариантности: ? extends T — читаем, ? super T — пишем, это правило PECS. Проверка типа возможна только через рефлексию или токен типа.",
+    "keywords": [
+      "erasure",
+      "generics",
+      "bridge method",
+      "wildcard",
+      "unchecked"
+    ],
+    "followUps": [
+      "Зачем нужны bridge-методы?",
+      "Как безопасно создать массив обобщённого типа?"
+    ]
+  },
+  {
+    "id": "java-core-exceptions",
+    "category": "Java Core",
+    "level": 3,
+    "type": "THEORY",
+    "question": "Как правильно проектировать исключения и работать с try-with-resources?",
+    "answer": "Checked-исключения описывают ожидаемые сбои, которые вызывающий обязан обработать; unchecked (RuntimeException) — ошибки программиста и нарушение контрактов. Оборачивайте исключение, сохраняя cause, и не теряйте стек: throw new OrderException(message, e). Не ловите Exception и Throwable без нужды и не глушите ошибки пустым catch. try-with-resources закрывает ресурсы в обратном порядке, а исключение из close попадает в suppressed, поэтому писать finally вручную не нужно. Если close бросает исключение, основное останется главным. Свою иерархию стройте по смыслу домена, а логирование оставляйте на границе слоя.",
+    "keywords": [
+      "checked",
+      "unchecked",
+      "try-with-resources",
+      "suppressed",
+      "cause"
+    ],
+    "followUps": [
+      "Когда стоит использовать unchecked-исключение?",
+      "Что произойдёт, если close бросит исключение?"
+    ]
+  },
+  {
+    "id": "java-core-streams-lazy",
+    "category": "Java Core",
+    "level": 4,
+    "type": "THEORY",
+    "question": "Почему stream-конвейер ленив и когда это меняет поведение программы?",
+    "answer": "Промежуточные операции (map, filter, sorted) ленивы: они лишь строят конвейер, а вычисления запускает терминальная операция. Из-за этого возможны короткое замыкание (findFirst, anyMatch, limit) и экономия проходов, но также неожиданные эффекты: без терминальной операции ничего не выполнится, а stream нельзя переиспользовать. Sorted и distinct — stateful-операции, они буферизуют весь поток. Побочные эффекты в map лучше не допускать: для отладки есть peek, для финального действия — forEach. parallelStream использует общий ForkJoinPool и помогает только на CPU-ёмких задачах без блокировок; порядок и ThreadLocal там ведут себя иначе.",
+    "keywords": [
+      "lazy",
+      "terminal operation",
+      "short-circuit",
+      "parallel",
+      "stream"
+    ],
+    "followUps": [
+      "Почему parallelStream может ухудшить производительность?",
+      "Чем отличаются collect и reduce?"
+    ]
+  },
+  {
+    "id": "java-core-records-sealed",
+    "category": "Java Core",
+    "level": 2,
+    "type": "THEORY",
+    "question": "Когда стоит использовать record, а когда обычный класс?",
+    "answer": "Record — это прозрачный носитель данных: компоненты становятся private final полями, а компилятор генерирует канонический конструктор, аксессоры, equals, hashCode и toString. В компактном конструкторе удобно валидировать инварианты. Record не наследуется, его поля final, но вложенные объекты остаются изменяемыми, поэтому защитные копии нужны и здесь. Берите record для DTO, ключей, событий и результатов; не берите для JPA-сущностей, где нужен конструктор без аргументов и прокси, для объектов с меняющимся состоянием и там, где нужна иерархия. Вместе с sealed interface record даёт алгебраические типы и исчерпывающий switch по permits.",
+    "keywords": [
+      "record",
+      "sealed",
+      "immutable",
+      "dto",
+      "pattern matching"
+    ],
+    "followUps": [
+      "Можно ли сделать record с изменяемым списком внутри?",
+      "Как sealed-иерархия помогает компилятору проверять switch?"
+    ]
+  },
+  {
+    "id": "collections-hashmap-internals",
+    "category": "Collections",
+    "level": 3,
+    "type": "THEORY",
+    "question": "Как устроен HashMap внутри и как он деградирует?",
+    "answer": "Внутри HashMap — массив бакетов, индекс считается как (n - 1) & (h ^ (h >>> 16)), где n — степень двойки. При коллизии элементы складываются в связный список; после 8 элементов в бакете и при ёмкости не меньше 64 список превращается в красно-чёрное дерево, что даёт O(log n) в худшем случае. При достижении load factor 0.75 массив удваивается и элементы перераспределяются. Отсюда требования: ключ должен быть неизменяемым и иметь согласованные equals и hashCode, а ёмкость лучше задавать заранее, чтобы избежать лишних resize. null-ключ хранится отдельно в бакете 0, порядок итерации не гарантирован.",
+    "keywords": [
+      "hashmap",
+      "bucket",
+      "collision",
+      "resize",
+      "load factor"
+    ],
+    "followUps": [
+      "Почему ёмкость HashMap всегда степень двойки?",
+      "Что происходит при treeify и зачем нужен untreeify?"
+    ]
+  },
+  {
+    "id": "collections-treemap-vs-hashmap",
+    "category": "Collections",
+    "level": 3,
+    "type": "THEORY",
+    "question": "Когда TreeMap лучше HashMap и какие у него ограничения?",
+    "answer": "TreeMap хранит записи в красно-чёрном дереве и держит ключи отсортированными: поиск, вставка и удаление стоят O(log n), итерация идёт по возрастанию. Ключи должны реализовывать Comparable или передаваться с Comparator; желательно, чтобы compareTo был согласован с equals, иначе поведение Map будет странным. Реализация NavigableMap даёт floorKey, ceilingKey, headMap и tailMap — главный аргумент в пользу TreeMap: диапазонные запросы и поиск ближайшего ключа. HashMap в среднем быстрее (O(1)) и не сортирует, LinkedHashMap держит порядок вставки или доступа, что удобно для LRU. Для многопоточности есть ConcurrentSkipListMap.",
+    "keywords": [
+      "treemap",
+      "red-black tree",
+      "comparator",
+      "navigablemap",
+      "ordering"
+    ],
+    "followUps": [
+      "Что будет, если compareTo не согласован с equals?",
+      "Как реализовать LRU-кеш на LinkedHashMap?"
+    ]
+  },
+  {
+    "id": "collections-priorityqueue",
+    "category": "Collections",
+    "level": 3,
+    "type": "THEORY",
+    "question": "Как работает PriorityQueue и почему его итерация не отсортирована?",
+    "answer": "PriorityQueue — это двоичная куча в массиве, где для индекса i потомки лежат в 2i+1 и 2i+2. offer добавляет элемент в конец и всплывает его вверх, poll забирает корень, ставит последний элемент наверх и просеивает вниз: обе операции O(log n), peek — O(1). Итератор обходит массив как есть, поэтому порядок итерации не отсортирован; чтобы получить порядок, элементы нужно извлекать через poll. Класс не потокобезопасен, для конкурентного варианта есть PriorityBlockingQueue. Элементы сравниваются natural ordering или Comparator, null не допускается. Типичные применения — top-K, слияние k отсортированных списков, алгоритм Дейкстры.",
+    "keywords": [
+      "priorityqueue",
+      "heap",
+      "comparator",
+      "poll",
+      "top-k"
+    ],
+    "followUps": [
+      "Как найти k-й наибольший элемент через кучу?",
+      "Почему PriorityQueue не поддерживает null?"
+    ]
+  },
+  {
+    "id": "collections-concurrenthashmap",
+    "category": "Collections",
+    "level": 4,
+    "type": "THEORY",
+    "question": "Как ConcurrentHashMap обеспечивает потокобезопасность в Java 8+?",
+    "answer": "С Java 8 ConcurrentHashMap не использует Segment: массив бакетов защищён CAS при вставке в пустой бакет и synchronized на головном узле при работе с цепочкой, поэтому блокировка затрагивает только один бакет. Resize выполняется кооперативно: потоки помогают переносить данные через ForwardingNode. Итераторы weakly consistent: не бросают ConcurrentModificationException и видят часть изменений. null-ключи и значения запрещены. size() приблизителен и собран через CounterCell. computeIfAbsent атомарен, но не вызывайте внутри него тяжёлые или рекурсивные обновления той же мапы. Составные операции вроде check-then-put делайте через compute или merge.",
+    "keywords": [
+      "concurrenthashmap",
+      "cas",
+      "synchronized",
+      "weakly consistent",
+      "computeifabsent"
+    ],
+    "followUps": [
+      "Чем weakly consistent итератор отличается от fail-fast?",
+      "Почему size() в ConcurrentHashMap приблизителен?"
+    ]
+  },
+  {
+    "id": "jvm-heap-vs-stack",
+    "category": "JVM",
+    "level": 3,
+    "type": "THEORY",
+    "question": "Чем heap отличается от stack в JVM?",
+    "answer": "Heap — общая для всех потоков область, где живут объекты и массивы; её очищает GC, а размер задаётся -Xmx и -Xms. Stack — приватная для каждого потока память под фреймы вызовов: локальные переменные, параметры, ссылки на объекты, адреса возврата. Примитивы в локальных переменных лежат прямо во фрейме, а сами объекты — всегда в heap, если JIT не применил скалярную замену. Переполнение stack даёт StackOverflowError при глубокой рекурсии, исчерпание heap — OutOfMemoryError: Java heap space. Фрейм уничтожается при возврате из метода, поэтому stack-данные не требуют GC, а heap-объекты живут, пока достижимы.",
+    "keywords": [
+      "heap",
+      "stack",
+      "frames",
+      "objects",
+      "gc"
+    ],
+    "followUps": [
+      "Что хранится в Metaspace?",
+      "Когда объект становится достижимым из GC roots?"
+    ]
+  },
+  {
+    "id": "jvm-gc-generations",
+    "category": "JVM",
+    "level": 4,
+    "type": "THEORY",
+    "question": "Зачем heap делят на поколения и как работает G1?",
+    "answer": "Сборщики используют гипотезу о слабой генерационной связи: большинство объектов умирают молодыми. Heap делится на Eden и два Survivor: minor GC копирует живые объекты, увеличивает возраст и повышает их в old generation после tenuring threshold. Old gen чистится реже и дороже, полная сборка может быть долгой. G1 режет heap на регионы, собирает их по стоимости и цели MaxGCPauseMillis, а объекты больше половины региона считает humongous. Паузы всё равно stop-the-world, но короткие. ZGC и Shenandoah выполняют большую часть работы конкурентно, ценой пропускной способности. Выбор сборщика — компромисс между задержкой, throughput и памятью.",
+    "keywords": [
+      "gc",
+      "eden",
+      "promotion",
+      "g1",
+      "stop-the-world"
+    ],
+    "followUps": [
+      "Почему объекты в old generation собираются дороже?",
+      "Что такое humongous-объект в G1?"
+    ]
+  },
+  {
+    "id": "jvm-classloading-delegation",
+    "category": "JVM",
+    "level": 3,
+    "type": "THEORY",
+    "question": "Как работает делегирование загрузки классов и когда оно ломается?",
+    "answer": "Иерархия загрузчиков: Bootstrap для классов платформы, Platform и Application для classpath. По умолчанию действует parent-first delegation: сначала родитель, потом собственный поиск, поэтому подменить java.lang.String нельзя. Жизненный цикл класса: загрузка, линковка из проверки, подготовки и разрешения, затем инициализация; статический инициализатор выполняется лениво при первом активном использовании. Идентичность класса определяется парой имя плюс определивший его загрузчик, поэтому один класс из двух загрузчиков — разные типы. Отсюда классические утечки в application-серверах: ThreadLocal, JDBC-драйверы и кеши, удерживающие загрузчик после redeploy.",
+    "keywords": [
+      "classloader",
+      "delegation",
+      "bootstrap",
+      "linking",
+      "initialization"
+    ],
+    "followUps": [
+      "Как сломать parent-first делегирование и зачем это нужно?",
+      "Почему после redeploy приложения растёт Metaspace?"
+    ]
+  },
+  {
+    "id": "jvm-metaspace",
+    "category": "JVM",
+    "level": 4,
+    "type": "THEORY",
+    "question": "Что такое Metaspace, чем он отличается от PermGen и как он утекает?",
+    "answer": "С Java 8 PermGen удалён, а метаданные классов, методы, пул констант и аннотации хранятся в Metaspace — области native-памяти вне heap. Размер по умолчанию не ограничен, но задаётся -XX:MaxMetaspaceSize; при исчерпании получите java.lang.OutOfMemoryError: Metaspace. Классы выгружаются только вместе с загрузчиком, когда на него не осталось сильных ссылок и произошла сборка мусора, поэтому утечка Metaspace почти всегда означает утечку загрузчика: динамические прокси, генерация ByteBuddy, повторные деплои без закрытия контекста. Для диагностики полезны jcmd VM.metaspace, гистограмма классов и графики загрузчиков в JFR.",
+    "keywords": [
+      "metaspace",
+      "permgen",
+      "classloader",
+      "oom",
+      "native memory"
+    ],
+    "followUps": [
+      "Почему Metaspace не ограничен по умолчанию?",
+      "Как найти, какой загрузчик держит классы?"
+    ]
+  },
+  {
+    "id": "jvm-jit-tiered",
+    "category": "JVM",
+    "level": 4,
+    "type": "THEORY",
+    "question": "Как JIT компилирует и деоптимизирует код?",
+    "answer": "JVM сначала интерпретирует байткод и собирает профиль: счётчики вызовов и переходов. Горячий код компилируется C1 быстро и с минимальными оптимизациями, затем C2 — агрессивно: инлайнинг, escape analysis и скалярная замена, устранение проверок. Tiered compilation включает оба уровня. Оптимизации спекулятивны: если профиль нарушен, происходит деоптимизация и возврат к интерпретации, поэтому бенчмарки нужно прогревать и писать на JMH. Скомпилированный код лежит в code cache; при его переполнении компиляция прекращается, о чём предупреждает лог. JIT не обязан быть в спецификации, но именно он определяет реальную производительность.",
+    "keywords": [
+      "jit",
+      "c1",
+      "c2",
+      "deoptimization",
+      "code cache"
+    ],
+    "followUps": [
+      "Почему микробенчмарк без прогрева даёт неверные числа?",
+      "Что делать при сообщении CodeCache is full?"
+    ]
+  },
+  {
+    "id": "concurrency-happens-before",
+    "category": "Concurrency",
+    "level": 4,
+    "type": "THEORY",
+    "question": "Что гарантирует отношение happens-before в модели памяти Java?",
+    "answer": "JMM определяет отношение happens-before: если запись hb-предшествует чтению, читающий поток обязан увидеть записанное значение. Базовые правила: порядок программы внутри потока, unlock монитора hb последующего lock, запись volatile hb последующего чтения, Thread.start hb выполнение задачи, завершение потока hb возврат из join, плюс транзитивность и безопасная публикация через final-поля. Гонка данных — это две конфликтующие операции без hb-ребра, и её результат не определён: можно увидеть null или частично сконструированный объект. Важно: hb гарантирует видимость и порядок, но не атомарность, поэтому volatile-инкремент всё равно теряет обновления.",
+    "keywords": [
+      "happens-before",
+      "jmm",
+      "visibility",
+      "volatile",
+      "data race"
+    ],
+    "followUps": [
+      "Приведите пример корректной публикации объекта между потоками.",
+      "Почему final-поля безопасны без синхронизации?"
+    ]
+  },
+  {
+    "id": "concurrency-volatile-synchronized",
+    "category": "Concurrency",
+    "level": 3,
+    "type": "THEORY",
+    "question": "Чем volatile отличается от synchronized и где достаточно volatile?",
+    "answer": "volatile обеспечивает видимость записи и запрещает переупорядочивание вокруг обращения, но не даёт взаимного исключения: i++ остаётся тремя операциями и теряет обновления. synchronized даёт и mutual exclusion, и видимость при входе и выходе из монитора. Отсюда классика double-checked locking: поле-ссылку нужно объявить volatile, иначе другой поток может увидеть ссылку до завершения конструктора. Для счётчиков лучше AtomicInteger с CAS или LongAdder, а не volatile. volatile уместен для флагов остановки, конфигурации, неизменяемых ссылок и паттерна copy-on-write. Обе конструкции опираются на барьеры памяти конкретной архитектуры.",
+    "keywords": [
+      "volatile",
+      "synchronized",
+      "visibility",
+      "atomicity",
+      "double-checked locking"
+    ],
+    "followUps": [
+      "Почему double-checked locking без volatile сломан?",
+      "Когда AtomicInteger лучше synchronized?"
+    ]
+  },
+  {
+    "id": "concurrency-threadpool-sizing",
+    "category": "Concurrency",
+    "level": 4,
+    "type": "THEORY",
+    "question": "Как выбрать размер пула потоков и политику перегрузки?",
+    "answer": "Для CPU-bound задач размер пула близок к числу ядер, иногда ядра плюс один. Для IO-bound оценка идёт от доли ожидания: cores * (1 + wait/compute), а через закон Литтла потоков нужно столько, сколько задач одновременно находятся в системе. Главное — ограничить очередь и выбрать политику отказа: неограниченная очередь маскирует перегрузку и растёт до OOM, CallerRunsPolicy даёт естественный backpressure. Пулы стоит разделять по типу нагрузки, чтобы медленные вызовы не блокировали быстрые. Следите за activeCount, размером очереди и числом отказов. Для блокирующего IO на Java 21 разумны виртуальные потоки, но не для CPU-bound работы.",
+    "keywords": [
+      "thread pool",
+      "cpu-bound",
+      "queue",
+      "rejection",
+      "backpressure"
+    ],
+    "followUps": [
+      "Что произойдёт при неограниченной очереди задач?",
+      "Какую политику отказа выбрать для HTTP-сервера?"
+    ]
+  },
+  {
+    "id": "concurrency-completablefuture",
+    "category": "Concurrency",
+    "level": 4,
+    "type": "THEORY",
+    "question": "Чем thenApply отличается от thenCompose и как обрабатывать ошибки?",
+    "answer": "thenApply трансформирует результат, thenCompose разворачивает вложенный CompletableFuture (аналог flatMap), thenCombine объединяет два независимых результата. Варианты с суффиксом async выполняются в commonPool, если не передан явный executor, поэтому блокирующие вызовы туда отправлять нельзя. Ошибки распространяются как CompletionException; обрабатывайте их через exceptionally, handle или whenComplete, а не глушите. allOf ждёт все задачи и не является fail-fast. get() блокирует поток — в серверном коде используйте колбэки и таймауты orTimeout и completeOnTimeout. Контекст вроде MDC и транзакций сам не переносится.",
+    "keywords": [
+      "completablefuture",
+      "thencompose",
+      "commonpool",
+      "exceptionally",
+      "timeout"
+    ],
+    "followUps": [
+      "Почему allOf не прерывается при первой ошибке?",
+      "Как пробросить MDC в асинхронную цепочку?"
+    ]
+  },
+  {
+    "id": "concurrency-cas-aba",
+    "category": "Concurrency",
+    "level": 5,
+    "type": "THEORY",
+    "question": "Как работает CAS, что такое проблема ABA и как её решают?",
+    "answer": "CAS — атомарная инструкция сравнить и заменить: обновление проходит, только если текущее значение равно ожидаемому. На нём строятся AtomicInteger, AtomicReference и lock-free структуры. Проблема ABA: поток прочитал A, другой сменил значение на B и вернул A, и CAS ошибочно считает, что ничего не менялось; для ссылочных структур это ломает инварианты. Решения — AtomicStampedReference с версией или AtomicMarkableReference. Под высокой конкуренцией CAS-циклы крутятся впустую; LongAdder снижает конкуренцию за счёт набора ячеек. Помните про ложное разделение кеша и про то, что CAS не защищает несколько переменных: нужен AtomicReference на неизменяемый снимок.",
+    "keywords": [
+      "cas",
+      "aba",
+      "atomicstampedreference",
+      "longadder",
+      "lock-free"
+    ],
+    "followUps": [
+      "Почему LongAdder масштабируется лучше AtomicLong?",
+      "Где CAS приводит к live-lock?"
+    ]
+  },
+  {
+    "id": "concurrency-deadlock-incident",
+    "category": "Concurrency",
+    "level": 4,
+    "type": "BEHAVIORAL",
+    "question": "Расскажите о случае, когда вы диагностировали дедлок в проде. Как вы действовали?",
+    "answer": "Отвечайте по STAR. Ситуация: под нагрузкой часть запросов зависает, health-check падает, CPU низкий. Диагностика: снимаю thread dump через jstack или ThreadMXBean.findDeadlockedThreads, нахожу цикл из двух мониторов, взятых в противоположном порядке, сверяю с кодом. Действия: вывожу проблемный под из балансировки и перезапускаю, чтобы восстановить сервис, затем фиксирую причину. Долгосрочно: единый порядок захвата блокировок, tryLock с таймаутом, сокращение критической секции, запрет вызовов внешнего кода под локом, алерты на длительность ожидания и нагрузочный тест. В ответе важны и восстановление, и предотвращение рецидива.",
+    "keywords": [
+      "deadlock",
+      "thread dump",
+      "lock ordering",
+      "jstack",
+      "root cause"
+    ],
+    "followUps": [
+      "Как отличить дедлок от исчерпания пула потоков?",
+      "Какие метрики помогут заметить проблему раньше?"
+    ]
+  },
+  {
+    "id": "spring-bean-lifecycle",
+    "category": "Spring",
+    "level": 3,
+    "type": "THEORY",
+    "question": "Опишите жизненный цикл Spring-бина и роль BeanPostProcessor.",
+    "answer": "Жизненный цикл singleton-бина: создание экземпляра, внедрение зависимостей, вызовы Aware-интерфейсов, BeanPostProcessor.postProcessBeforeInitialization, затем @PostConstruct, afterPropertiesSet и init-method, после чего postProcessAfterInitialization — именно здесь создаются прокси для @Transactional и AOP. На завершении контекста вызываются @PreDestroy, DisposableBean и destroy-method. Для prototype-бинов destroy не вызывается, за ними должен следить клиент. Порядок важен: если в @PostConstruct обращаться к проксированному бину, транзакции ещё не навешены. Знание этих шагов объясняет большинство багов с инициализацией и циклическими зависимостями.",
+    "keywords": [
+      "bean lifecycle",
+      "beanpostprocessor",
+      "postconstruct",
+      "proxy",
+      "predestroy"
+    ],
+    "followUps": [
+      "Почему @Transactional не работает в @PostConstruct?",
+      "Как разрешаются циклические зависимости в Spring?"
+    ]
+  },
+  {
+    "id": "spring-transactional-self-invocation",
+    "category": "Spring",
+    "level": 4,
+    "type": "THEORY",
+    "question": "Почему @Transactional не срабатывает при вызове метода изнутри класса?",
+    "answer": "@Transactional работает через прокси, который открывает транзакцию до входа в метод и коммитит после выхода. При вызове метода изнутри того же класса прокси обходится, аннотация игнорируется и транзакция не создаётся. Решения: вынести метод в отдельный бин, внедрить себя через @Lazy или ObjectProvider, использовать TransactionTemplate или AopContext. По умолчанию откат происходит только на RuntimeException и Error; для checked нужно rollbackFor. Propagation REQUIRES_NEW приостанавливает текущую транзакцию и берёт новое соединение, а REQUIRED присоединяется к существующей. Private и final методы не проксируются, а readOnly — лишь подсказка драйверу.",
+    "keywords": [
+      "transactional",
+      "proxy",
+      "self-invocation",
+      "rollback",
+      "propagation"
+    ],
+    "followUps": [
+      "Когда нужен REQUIRES_NEW и чем он опасен?",
+      "Почему readOnly не гарантирует отсутствие записи?"
+    ]
+  },
+  {
+    "id": "spring-singleton-thread-safety",
+    "category": "Spring",
+    "level": 3,
+    "type": "THEORY",
+    "question": "Потокобезопасны ли singleton-бины и как хранить состояние запроса?",
+    "answer": "Singleton-бин по умолчанию один на контекст, поэтому его поля — общее изменяемое состояние для всех потоков. Правило простое: бин должен быть stateless, а зависимости — потокобезопасными; локальные переменные и неизменяемые объекты безопасны всегда. Если нужно состояние на запрос, используйте request scope с scoped proxy или передавайте данные параметрами, а не в поля. ThreadLocal допустим, но его обязательно очищать в finally, иначе в пуле потоков останутся данные прошлых запросов. Осторожно с ленивой инициализацией и кешами внутри бина: HashMap под конкуренцией портится, нужен ConcurrentHashMap.",
+    "keywords": [
+      "singleton",
+      "thread safety",
+      "stateless",
+      "request scope",
+      "threadlocal"
+    ],
+    "followUps": [
+      "Как устроен scoped proxy для request scope?",
+      "Чем опасен ThreadLocal в пуле потоков?"
+    ]
+  },
+  {
+    "id": "spring-aop-proxy-types",
+    "category": "Spring",
+    "level": 4,
+    "type": "THEORY",
+    "question": "Как Spring AOP строит прокси и какие методы не удастся перехватить?",
+    "answer": "Spring AOP по умолчанию строит прокси. JDK dynamic proxy работает только через интерфейсы, CGLIB генерирует подкласс и переопределяет методы; в Boot по умолчанию proxyTargetClass=true, то есть CGLIB. Отсюда ограничения: final-классы и final-методы перехватить нельзя, private методы тоже, а self-invocation обходит прокси. Несколько аспектов на одном методе образуют цепочку, порядок задаётся @Order; транзакция обычно должна быть внешним советом. Если нужен доступ к текущему прокси, есть AopContext.currentProxy, но это запашок дизайна. Альтернатива — AspectJ с weaving во время компиляции или загрузки.",
+    "keywords": [
+      "aop",
+      "proxy",
+      "cglib",
+      "jdk dynamic proxy",
+      "final"
+    ],
+    "followUps": [
+      "Почему @Transactional на final-методе молчит?",
+      "Как порядок аспектов влияет на транзакцию?"
+    ]
+  },
+  {
+    "id": "spring-boot-autoconfiguration",
+    "category": "Spring",
+    "level": 3,
+    "type": "THEORY",
+    "question": "Как работает автоконфигурация Spring Boot и как её переопределить?",
+    "answer": "@SpringBootApplication включает @EnableAutoConfiguration, который импортирует конфигурации, перечисленные в META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports, раньше — в spring.factories. Каждая конфигурация защищена условиями: @ConditionalOnClass, @ConditionalOnMissingBean, @ConditionalOnProperty, @ConditionalOnWebApplication. Поэтому стартер в classpath включает компоненты, а ваш собственный бин отменяет дефолтный. Порядок задаётся @AutoConfigureBefore и After. Отладка — ключ debug или ConditionEvaluationReport, исключение — exclude в @SpringBootApplication. Важно: автоконфигурация не сканирует ваш пакет, это делает @ComponentScan.",
+    "keywords": [
+      "autoconfiguration",
+      "conditional",
+      "starter",
+      "missingbean",
+      "spring boot"
+    ],
+    "followUps": [
+      "Чем @ConditionalOnMissingBean полезен для библиотек?",
+      "Как посмотреть, какие условия не прошли?"
+    ]
+  },
+  {
+    "id": "db-btree-index",
+    "category": "Databases",
+    "level": 3,
+    "type": "THEORY",
+    "question": "Зачем нужен B-tree индекс и почему он не всегда ускоряет запрос?",
+    "answer": "B-tree индекс — это сбалансированное дерево страниц с большим fanout, обычно B+tree, где данные есть только в листьях, а листья связаны для диапазонного чтения. Поиск, вставка и удаление — O(log n) по страницам, на практике 3-4 уровня. Составной индекс работает по правилу левого префикса: (a, b, c) ускорит условия по a и a,b, но не по b отдельно. Селективность важна: индекс по колонке с двумя значениями почти бесполезен. Covering index отдаёт все нужные колонки из индекса и экономит чтение таблицы. Плата — дополнительная запись при каждом insert и update и рост размера.",
+    "keywords": [
+      "b-tree",
+      "index",
+      "selectivity",
+      "covering index",
+      "composite"
+    ],
+    "followUps": [
+      "Почему функция в WHERE отключает индекс?",
+      "Сколько индексов разумно держать на таблице?"
+    ]
+  },
+  {
+    "id": "db-mvcc",
+    "category": "Databases",
+    "level": 4,
+    "type": "THEORY",
+    "question": "Как работает MVCC в PostgreSQL и MySQL и чем он платит?",
+    "answer": "MVCC даёт читателям согласованный снимок без блокировки писателей. В PostgreSQL версии строк лежат в heap: каждая строка помечена xmin и xmax, снимок видит только версии, закоммиченные до его начала, а мёртвые версии убирает VACUUM. В MySQL InnoDB и Oracle старые версии восстанавливаются из undo-логов, а снимок определяется Read View. Отсюда отсутствие грязных чтений и неблокирующие чтения, но появляются свои проблемы: длинные транзакции не дают чистить мёртвые версии, растут heap bloat и undo tablespace, а write skew при snapshot isolation остаётся возможным. Следите за autovacuum и длительностью транзакций.",
+    "keywords": [
+      "mvcc",
+      "snapshot",
+      "version",
+      "vacuum",
+      "isolation"
+    ],
+    "followUps": [
+      "Почему долгая транзакция раздувает таблицу в PostgreSQL?",
+      "Как MVCC влияет на конкурентность записи?"
+    ]
+  },
+  {
+    "id": "db-isolation-levels",
+    "category": "Databases",
+    "level": 4,
+    "type": "THEORY",
+    "question": "Какие аномалии допускает каждый уровень изоляции и что выбрать?",
+    "answer": "Уровни изоляции описывают, какие аномалии допустимы. Read uncommitted разрешает грязное чтение, read committed — неповторяющееся чтение, repeatable read по стандарту допускает фантомы, serializable запрещает всё. На практике PostgreSQL по умолчанию read committed и реализует serializable через SSI, а InnoDB по умолчанию repeatable read и подавляет часть фантомов gap-локами. Snapshot isolation не спасает от write skew: две транзакции читают пересекающиеся данные и пишут в разные строки, нарушая инвариант. Для критичных проверок используйте SELECT FOR UPDATE, advisory-локи или serializable с ретраями по ошибке сериализации. Выбор уровня — компромисс между корректностью и конкуренцией.",
+    "keywords": [
+      "isolation",
+      "read committed",
+      "repeatable read",
+      "phantom",
+      "serializable"
+    ],
+    "followUps": [
+      "Что такое write skew и как его предотвратить?",
+      "Почему serializable требует ретраев?"
+    ]
+  },
+  {
+    "id": "db-join-algorithms",
+    "category": "Databases",
+    "level": 4,
+    "type": "THEORY",
+    "question": "Как база выбирает алгоритм соединения и почему план иногда плохой?",
+    "answer": "Оптимизатор выбирает из трёх базовых алгоритмов. Nested loop подходит для маленького внешнего набора или когда на внутренней таблице есть индекс по ключу соединения. Hash join строит хеш-таблицу по меньшей стороне и хорош для равенств и больших объёмов, но требует памяти и может сбрасывать данные на диск. Merge join эффективен, когда обе стороны уже отсортированы по ключу, например из индекса. Решение принимается по статистике и стоимости; ошибка оценки кардинальности — частая причина плохого плана. Проверяйте EXPLAIN ANALYZE, не оборачивайте колонки соединения в функции и помните про N+1 в ORM.",
+    "keywords": [
+      "join",
+      "hash join",
+      "nested loop",
+      "query plan",
+      "cardinality"
+    ],
+    "followUps": [
+      "Когда hash join начинает работать на диске?",
+      "Как устаревшая статистика ломает план?"
+    ]
+  },
+  {
+    "id": "db-zero-downtime-migration",
+    "category": "Databases",
+    "level": 5,
+    "type": "BEHAVIORAL",
+    "question": "Как вы проводили изменение схемы на большой таблице без простоя сервиса?",
+    "answer": "Отвечайте по STAR и покажите понимание expand-contract. Сначала добавляю новую колонку или таблицу в nullable-виде, без долгих блокировок: в PostgreSQL CREATE INDEX CONCURRENTLY и короткий lock_timeout. Затем код пишет в старое и новое место, backfill идёт батчами с паузами, чтобы не раздувать WAL и не отставали реплики. После сверки переключаю чтение флагом, наблюдаю метрики и ошибки, и только потом удаляю старую колонку отдельным релизом. Обязательны план отката, оценка времени и окно мониторинга. Для MySQL допустимы gh-ost или pt-online-schema-change. Главное — совместимость версий кода на время выкатки.",
+    "keywords": [
+      "migration",
+      "expand-contract",
+      "backfill",
+      "lock",
+      "rollback"
+    ],
+    "followUps": [
+      "Почему ALTER TABLE с DEFAULT может блокировать таблицу?",
+      "Как понять, что реплики не отстали после backfill?"
+    ]
+  },
+  {
+    "id": "messaging-kafka-delivery-semantics",
+    "category": "Messaging",
+    "level": 4,
+    "type": "THEORY",
+    "question": "Какие гарантии доставки даёт Kafka и как получить exactly-once?",
+    "answer": "По умолчанию Kafka даёт at-least-once: продюсер повторяет отправку при ошибках, а консьюмер коммитит offset после обработки, поэтому дубликаты возможны. at-most-once получается, если коммитить offset до обработки. Для надёжности нужны acks=all, min.insync.replicas не меньше 2 и корректный retries. Идемпотентный продюсер устраняет дубликаты от ретраев внутри партиции за счёт PID и порядкового номера. Транзакции Kafka дают exactly-once для схемы read-process-write при isolation.level=read_committed, но внешние side effects всё равно требуют идемпотентности. Порядок гарантирован только внутри партиции, а ребаланс может привести к повторной обработке.",
+    "keywords": [
+      "kafka",
+      "acks",
+      "idempotent producer",
+      "at-least-once",
+      "partition"
+    ],
+    "followUps": [
+      "Что произойдёт при acks=1 и падении лидера?",
+      "Почему exactly-once не спасает от дублей в БД?"
+    ]
+  },
+  {
+    "id": "messaging-consumer-groups",
+    "category": "Messaging",
+    "level": 3,
+    "type": "THEORY",
+    "question": "Как устроены consumer groups и что происходит во время rebalance?",
+    "answer": "Консьюмеры объединяются в группу, и каждая партиция назначается ровно одному участнику группы; лишние консьюмеры простаивают, поэтому число потребителей ограничено числом партиций. При входе или выходе участника происходит rebalance: eager пересобирает все назначения, cooperative переносит только нужные партиции. Живость отслеживается heartbeat, а если обработка пачки дольше max.poll.interval.ms, консьюмер исключается из группы и пачка обрабатывается заново. Offset можно коммитить вручную после обработки — это даёт at-least-once. Лаг по партициям — ключевая метрика отставания; смотрите consumer lag и время обработки.",
+    "keywords": [
+      "consumer group",
+      "rebalance",
+      "offset",
+      "lag",
+      "partition"
+    ],
+    "followUps": [
+      "Почему консьюмеров больше, чем партиций, бесполезно?",
+      "Как избежать дублей при падении после обработки, но до коммита?"
+    ]
+  },
+  {
+    "id": "messaging-outbox",
+    "category": "Messaging",
+    "level": 4,
+    "type": "THEORY",
+    "question": "Как решить проблему dual write между базой и брокером?",
+    "answer": "Проблема dual write: запись в базу и публикация в брокер не образуют одной атомарной операции, и при падении между ними события теряются или появляются без данных. Transactional outbox решает это так: в той же локальной транзакции пишем бизнес-изменение и строку события в таблицу outbox. Отдельный relay читает outbox и публикует в Kafka, помечая отправленные записи; вариант через CDC и Debezium читает WAL и не опрашивает таблицу. Доставка становится at-least-once, поэтому консьюмер обязан быть идемпотентным: уникальный event id, дедупликация или идемпотентный upsert. Порядок сохраняется по ключу агрегата, старые записи нужно архивировать.",
+    "keywords": [
+      "outbox",
+      "dual write",
+      "cdc",
+      "idempotent consumer",
+      "at-least-once"
+    ],
+    "followUps": [
+      "Чем poller-реализация outbox хуже CDC?",
+      "Как обеспечить порядок событий одного агрегата?"
+    ]
+  },
+  {
+    "id": "k8s-probes",
+    "category": "Kubernetes / SRE",
+    "level": 4,
+    "type": "THEORY",
+    "question": "Чем отличаются liveness, readiness и startup probe и что в них опасно?",
+    "answer": "Три пробы решают разные задачи. liveness сообщает, что процесс завис и его надо перезапустить; сюда нельзя включать проверки внешних зависимостей, иначе падение базы вызовет лавину рестартов. readiness говорит, что под готов принимать трафик: во время прогрева, при потере соединения с зависимостью или при shutdown она должна становиться failing, чтобы под убрали из endpoints. startup probe нужна для медленно стартующих приложений и не даёт liveness и readiness сработать до первого успеха. Настраивайте periodSeconds, timeoutSeconds, failureThreshold и initialDelay с запасом. Проверка должна быть дешёвой и локальной, без тяжёлых запросов.",
+    "keywords": [
+      "liveness",
+      "readiness",
+      "startup probe",
+      "restart",
+      "endpoints"
+    ],
+    "followUps": [
+      "Почему liveness не должна зависеть от БД?",
+      "Что произойдёт, если readiness всегда успешна при shutdown?"
+    ]
+  },
+  {
+    "id": "k8s-resources-qos",
+    "category": "Kubernetes / SRE",
+    "level": 4,
+    "type": "THEORY",
+    "question": "Как requests и limits влияют на планирование, HPA и выживание пода?",
+    "answer": "requests влияют на планирование и служат базой для HPA, limits ограничивают потребление. CPU limit задаёт квоту CFS: при её исчерпании под троттлится, а не убивается, поэтому слишком низкий лимит даёт рост latency. Превышение memory limit приводит к OOMKilled, потому что в контейнере обычно нет swap. Отсюда QoS-классы: Guaranteed при requests=limits, Burstable при частичном совпадении, BestEffort без ресурсов — его эвиктят первым. JVM должна видеть лимиты контейнера: UseContainerSupport включён по умолчанию, а MaxRAMPercentage задаёт долю heap. Используйте LimitRange и ResourceQuota, а HPA по CPU считайте от requests.",
+    "keywords": [
+      "requests",
+      "limits",
+      "oomkilled",
+      "throttling",
+      "qos"
+    ],
+    "followUps": [
+      "Почему memory limit приводит к OOMKilled, а CPU limit — к троттлингу?",
+      "Как задать heap JVM в контейнере с лимитом 2Gi?"
+    ]
+  },
+  {
+    "id": "k8s-rollout-incident",
+    "category": "Kubernetes / SRE",
+    "level": 3,
+    "type": "BEHAVIORAL",
+    "question": "После rolling update часть подов отдаёт 500. Ваши действия?",
+    "answer": "Действую по порядку. Сначала фиксирую масштаб: смотрю kubectl rollout status, события, долю 5xx по версиям пода и метрики latency. Если проблема явная, делаю kubectl rollout undo на предыдущую ревизию — это быстрее, чем искать причину под нагрузкой. Параллельно проверяю, доходят ли новые поды до Ready, не OOMKilled ли они, совпадают ли ConfigMap и секреты, не ломает ли миграция схему. Дальше разбираю root cause по логам и трейсам, добавляю проверку в CI, канареечный деплой и автоматический откат по SLO. В ответе важны и быстрое восстановление, и системные меры против повторения.",
+    "keywords": [
+      "rolling update",
+      "rollback",
+      "readiness",
+      "prestop",
+      "incident"
+    ],
+    "followUps": [
+      "Как PDB влияет на скорость выкатки?",
+      "Зачем нужен preStop вместе с graceful shutdown?"
+    ]
+  },
+  {
+    "id": "sd-caching-invalidation",
+    "category": "System Design",
+    "level": 4,
+    "type": "THEORY",
+    "question": "Как выбрать стратегию кеширования и инвалидации для сервиса чтения?",
+    "answer": "По умолчанию беру cache-aside: приложение читает кеш, при промахе идёт в базу и кладёт результат с TTL. TTL спасает от устаревания, но не даёт мгновенной консистентности; при записи кеш инвалидируют по ключу, а не обновляют вслепую, чтобы не получить гонку. Для горячих ключей помогает jitter в TTL, single-flight на промахе и stale-while-revalidate, чтобы не устраивать stampede на базу. Промахи по несуществующим ключам закрываются negative caching. Для сценария прочитать свои записи можно писать в кеш после коммита или держать версию. Следите за hit ratio, размером и eviction policy: кеш — не источник истины.",
+    "keywords": [
+      "cache-aside",
+      "ttl",
+      "invalidation",
+      "stampede",
+      "hit ratio"
+    ],
+    "followUps": [
+      "Почему обновление кеша при записи опаснее удаления?",
+      "Как защититься от cache stampede при истечении TTL?"
+    ]
+  },
+  {
+    "id": "sd-idempotency",
+    "category": "System Design",
+    "level": 5,
+    "type": "THEORY",
+    "question": "Как обеспечить идемпотентность обработки запросов при ретраях?",
+    "answer": "Ретраи неизбежны, поэтому операция должна быть безопасна при повторе. Клиент передаёт idempotency key; сервер в одной транзакции вставляет ключ в таблицу с уникальным ограничением и сохраняет результат. Повтор с тем же ключом получает сохранённый ответ, а не создаёт вторую сущность; для незавершённых операций возвращаем 409 или ждём. Ключи живут ограниченное время, чтобы таблица не росла. Внутри обработки помогают условные обновления WHERE status, уникальные индексы и идемпотентные upsert. Для событий — дедупликация по event id или outbox. PUT идемпотентен по семантике, POST — нет, поэтому ключ обязателен именно для создания.",
+    "keywords": [
+      "idempotency key",
+      "retry",
+      "deduplication",
+      "unique constraint",
+      "exactly-once"
+    ],
+    "followUps": [
+      "Что вернуть на повторный запрос, пока первый ещё выполняется?",
+      "Как идемпотентность связана с exactly-once?"
+    ]
+  },
+  {
+    "id": "sd-sharding-hot-partition",
+    "category": "System Design",
+    "level": 5,
+    "type": "THEORY",
+    "question": "Как шардировать данные и что делать с горячим шардом?",
+    "answer": "Ключ шардирования выбираю так, чтобы он был в каждом горячем запросе и давал равномерное распределение: hash даёт равномерность, range — удобные диапазонные чтения и лёгкое разбиение, но рискует перекосом. Горячий шард лечится сальтацией ключа, выделением горячего арендатора, кешированием или репликами на чтение. Помню про цену: cross-shard join и транзакции дороги, вторичные индексы нужно строить отдельно, а resharding — отдельная операция с двойной записью и миграцией. Consistent hashing с виртуальными узлами уменьшает перемещение данных при добавлении шарда. Обязательно мониторю skew по размеру и нагрузке, иначе один шард станет бутылочным горлом.",
+    "keywords": [
+      "sharding",
+      "shard key",
+      "hotspot",
+      "consistent hashing",
+      "resharding"
+    ],
+    "followUps": [
+      "Почему hash-шардирование усложняет диапазонные запросы?",
+      "Как перебалансировать шарды без простоя?"
+    ]
+  }
+]

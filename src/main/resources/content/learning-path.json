@@ -1,0 +1,132 @@
+﻿[
+  {
+    "id": "foundation",
+    "title": "Foundation",
+    "level": 1,
+    "goal": "Уверенно писать идиоматичный Java-код и рассуждать о сложности алгоритмов.",
+    "description": "Этап закладывает базу, без которой остальные темы превращаются в заучивание. Здесь — ООП и его цена, generics, контракт equals/hashCode, неизменяемость и первые алгоритмические паттерны: два указателя, хеш-таблицы, оценка сложности. **Зачем:** на собеседовании junior/middle сначала проверяют именно это, а пробелы ломают ответы про коллекции, JVM и конкурентность. Формат: короткая теория, задачи на 20-40 минут и разбор ошибок.",
+    "topicIds": [
+      "java-core-oop",
+      "java-core-generics",
+      "java-core-equals-hashcode",
+      "java-core-immutability",
+      "algo-complexity",
+      "algo-two-pointers",
+      "algo-hashmap-patterns",
+      "collections-overview"
+    ],
+    "checkpointProblemIds": [
+    ]
+  },
+  {
+    "id": "collections-algorithms",
+    "title": "Коллекции и алгоритмы",
+    "level": 2,
+    "goal": "Осознанно выбирать структуры данных и уверенно решать алгоритмические задачи.",
+    "description": "Углубляем коллекции и алгоритмы: устройство HashMap и TreeMap, PriorityQueue, ConcurrentHashMap, выбор структуры под задачу. Паттерны, которые чаще всего спрашивают на middle-собеседованиях: sliding window, два указателя, связные списки, стек и очередь, бинарный поиск, деревья и графы. **Зачем:** интервьюер проверяет не знание API, а понимание компромиссов — когда HashMap деградирует, как оценить сложность, какую структуру взять под top-K. Отработка — задачи с объяснением выбора структуры.",
+    "topicIds": [
+      "collections-hashmap",
+      "collections-treemap",
+      "collections-priorityqueue",
+      "collections-concurrent",
+      "algo-sliding-window",
+      "algo-linked-list",
+      "algo-binary-search",
+      "algo-stack-queue",
+      "algo-trees",
+      "algo-graphs"
+    ],
+    "checkpointProblemIds": [
+    ]
+  },
+  {
+    "id": "jvm-concurrency",
+    "title": "JVM и конкурентность",
+    "level": 3,
+    "goal": "Объяснять, как JVM исполняет и оптимизирует код, и писать корректный многопоточный код.",
+    "description": "Этап про то, что происходит под капотом: память JVM, загрузка классов, Metaspace, сборка мусора, JIT. Затем модель памяти Java, happens-before, volatile и synchronized, CAS и атомики, пулы потоков, CompletableFuture и дедлоки. **Зачем:** senior-вопросы почти всегда уходят сюда — утечки памяти, деградация после прогрева, гонки в проде. Учимся читать дампы, логи GC и объяснять поведение без магии.",
+    "topicIds": [
+      "jvm-architecture",
+      "jvm-memory",
+      "jvm-classloading",
+      "jvm-gc",
+      "jvm-bytecode-jit",
+      "concurrency-jmm",
+      "concurrency-synchronized-volatile",
+      "concurrency-atomics-cas",
+      "concurrency-executors",
+      "concurrency-completablefuture",
+      "concurrency-deadlock",
+      "concurrency-collections"
+    ],
+    "checkpointProblemIds": [
+    ]
+  },
+  {
+    "id": "spring-data",
+    "title": "Spring и данные",
+    "level": 4,
+    "goal": "Проектировать сервисы на Spring и уверенно работать с реляционными данными.",
+    "description": "Spring IoC и жизненный цикл бинов, AOP и прокси, транзакции и их подводные камни, MVC и тестирование. Рядом — база данных: SQL и соединения, индексы, транзакции и уровни изоляции, MVCC, планы запросов. **Зачем:** большинство реальных багов — это self-invocation в @Transactional, неверный индекс или неожиданный план. Учимся связывать поведение фреймворка с тем, что уходит в базу, и проверять гипотезы через EXPLAIN ANALYZE.",
+    "topicIds": [
+      "spring-ioc",
+      "spring-bean-lifecycle",
+      "spring-aop-proxy",
+      "spring-transactions",
+      "spring-mvc",
+      "spring-testing",
+      "db-sql-basics",
+      "db-joins",
+      "db-indexes",
+      "db-transactions",
+      "db-isolation-mvcc",
+      "db-query-plans"
+    ],
+    "checkpointProblemIds": [
+    ]
+  },
+  {
+    "id": "distributed-architecture",
+    "title": "Distributed systems и архитектура",
+    "level": 5,
+    "goal": "Принимать архитектурные решения и защищать их на system design интервью.",
+    "description": "Messaging и гарантии доставки, outbox и идемпотентность, Kubernetes: probes, ресурсы, выкатка и SRE-практики. Дальше — CAP и консистентность, кеширование, шардирование и границы сервисов. **Зачем:** на senior-интервью проверяют не список технологий, а умение выбрать компромисс, оценить нагрузку и объяснить отказ. Отработка — дизайн-сессии вслух с разбором trade-offs и плана деградации.",
+    "topicIds": [
+      "messaging-kafka",
+      "messaging-delivery-semantics",
+      "messaging-outbox",
+      "k8s-workloads",
+      "k8s-resources",
+      "k8s-probes",
+      "k8s-sre",
+      "dist-cap",
+      "dist-consistency",
+      "sd-caching",
+      "sd-tradeoffs",
+      "arch-monolith-microservices"
+    ],
+    "checkpointProblemIds": [
+    ]
+  },
+  {
+    "id": "mathematics",
+    "title": "Mathematics for Engineers",
+    "level": 3,
+    "goal": "Освоить инженерную математику: числа, матрицы, комбинаторику и численные методы.",
+    "description": "Пошаговые алгоритмы высшей математики: НОД и Безу, модульная арифметика, решето Эратосфена, метод Гаусса и определители, числа Фибоначчи через fast doubling, треугольник Паскаля и комбинаторика. Каждый метод представлен как исполняемый алгоритм с оценкой сложности и погрешности.",
+    "topicIds": [
+      "math-discrete",
+      "math-linear-algebra",
+      "math-calculus",
+      "math-probability",
+      "math-optimization",
+      "math-numerical"
+    ],
+    "checkpointProblemIds": [
+      "gcd-lcm",
+      "matrix-determinant",
+      "modular-exponentiation",
+      "binomial-coefficient"
+    ]
+  }
+]

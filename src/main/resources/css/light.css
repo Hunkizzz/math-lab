@@ -1,0 +1,32 @@
+/* Light palette — same tokens, high-contrast daytime variant. */
+.root {
+    -c-bg: #f6f8fb;
+    -c-bg-alt: #ffffff;
+    -c-sidebar: #eef2f8;
+    -c-surface: #ffffff;
+    -c-surface-2: #f2f5fa;
+    -c-hover: #e7edf6;
+    -c-border: #d8e0eb;
+    -c-text: #16202c;
+    -c-text-soft: #3d4a5c;
+    -c-text-dim: #6b7889;
+    -c-accent: #0b6bcb;
+    -c-accent-hover: #0a5eb5;
+    -c-accent-soft: #0b6bcb1f;
+    -c-on-accent: #ffffff;
+    -c-ok: #12894f;
+    -c-ok-soft: #12894f1a;
+    -c-warn: #a86a00;
+    -c-warn-soft: #a86a001a;
+    -c-danger: #c62828;
+    -c-danger-soft: #c628281a;
+    -c-code-bg: #f0f4f9;
+    -c-code-text: #1b2a3a;
+    -c-scroll: #c3cede;
+    -c-scroll-hover: #a9b7ca;
+    -c-viz-bg: #fbfcfe;
+    -c-cell: #eaf0f8;
+    -c-cell-stroke: #c2cee0;
+    -c-muted-cell: #f4f7fb;
+    -c-edge: #7d8ca1;
+}

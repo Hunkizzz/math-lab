@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<?import javafx.scene.layout.*?>
+<BorderPane xmlns:fx="http://javafx.com/fxml/1" xmlns="http://javafx.com/javafx/21"
+            styleClass="app-shell">
+    <left>
+        <VBox fx:id="sidebar" styleClass="sidebar" prefWidth="236" minWidth="200"/>
+    </left>
+    <top>
+        <VBox>
+            <HBox fx:id="topbar" styleClass="topbar"/>
+            <HBox fx:id="breadcrumbs" styleClass="breadcrumbs"/>
+        </VBox>
+    </top>
+    <center>
+        <StackPane>
+            <StackPane fx:id="content"/>
+            <StackPane fx:id="overlay" mouseTransparent="true" pickOnBounds="false"/>
+        </StackPane>
+    </center>
+    <bottom>
+        <HBox fx:id="statusbar" styleClass="statusbar"/>
+    </bottom>
+</BorderPane>

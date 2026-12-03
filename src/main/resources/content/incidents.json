@@ -1,0 +1,742 @@
+[
+  {
+    "id": "crashloop-backoff",
+    "title": "CrashLoopBackOff после деплоя checkout-api",
+    "severity": "SEV-2",
+    "service": "checkout-api",
+    "summary": "После планового деплоя в 10:00 новые поды checkout-api не проходят readiness: 0 из 3 готовы, Deployment застрял на rollout. В логах — падение при старте Spring-контекста, в событиях — Back-off restarting failed container. Старые поды ещё обслуживают трафик, но capacity снижена на треть, и любой их рестарт приведёт к полному отказу. Нужно вернуть сервис в норму и не потерять заказы.",
+    "evidence": [
+      {
+        "id": "logs",
+        "kind": "log",
+        "label": "Логи контейнера checkout-api",
+        "content": "2026-10-01T10:02:11Z ERROR 1 --- [main] o.s.boot.SpringApplication : Application run failed\njava.lang.IllegalArgumentException: Could not resolve placeholder 'checkout.payments.timeout-ms' in value \"${checkout.payments.timeout-ms}\"\n\tat org.springframework.util.PropertyPlaceholderHelper.parseStringValue(PropertyPlaceholderHelper.java:178)\n\tat org.springframework.context.support.PropertySourcesPlaceholderConfigurer.processProperties(PropertySourcesPlaceholderConfigurer.java:220)"
+      },
+      {
+        "id": "describe",
+        "kind": "event",
+        "label": "kubectl describe pod checkout-api-7d9c8f-4xk2",
+        "content": "Type     Reason     Age   From     Message\nWarning  BackOff    2m    kubelet  Back-off restarting failed container checkout-api\nNormal   Pulled     3m    kubelet  Container image registry/checkout-api:2.14.0 already present\nWarning  Unhealthy  1m    kubelet  Readiness probe failed: dial tcp 10.4.2.19:8080: connect: connection refused\nStatus: CrashLoopBackOff, Restart Count: 7"
+      },
+      {
+        "id": "metrics",
+        "kind": "metric",
+        "label": "Метрики Deployment",
+        "content": "kube_deployment_status_replicas_ready{deployment=\"checkout-api\"} = 0\nkube_deployment_spec_replicas{deployment=\"checkout-api\"} = 3\nkube_pod_container_status_restarts_total{pod=\"checkout-api-7d9c8f-4xk2\"} = 7\nhttp_requests_total{service=\"checkout-api\",status=\"200\"} = 0 за последние 5 минут"
+      },
+      {
+        "id": "config",
+        "kind": "config",
+        "label": "ConfigMap checkout-config и env пода",
+        "content": "kubectl get configmap checkout-config -o yaml (фрагмент):\ndata:\n  checkout.db.url: jdbc:postgresql://orders-db:5432/orders\n  checkout.payments.url: https://payments.internal\n  # checkout.payments.timeout-ms отсутствует: удалён в коммите 8f3c1a2\ndeployment envFrom: configMapRef checkout-config\nистория: ключ удалён в коммите 8f3c1a2 как «неиспользуемый»"
+      }
+    ],
+    "actions": [
+      {
+        "id": "rollback",
+        "label": "Откатить Deployment на предыдущую ревизию",
+        "correct": true,
+        "result": "Deployment откатан на ревизию 41 с образом 2.13.3: поды поднялись, 3/3 Ready через 40 секунд, rollout завершён, ошибки старта исчезли."
+      },
+      {
+        "id": "restore-key",
+        "label": "Вернуть ключ checkout.payments.timeout-ms в ConfigMap и перезапустить rollout",
+        "correct": true,
+        "result": "Ключ добавлен со значением 3000, выполнен kubectl rollout restart. Новые поды стартовали, 3/3 Ready, заказы пошли без ошибок."
+      },
+      {
+        "id": "delete-pod",
+        "label": "Удалить падающий Pod",
+        "correct": false,
+        "result": "ReplicaSet создал новый Pod с тем же образом 2.14.0. Он упал на том же placeholder, restart_count продолжил расти."
+      },
+      {
+        "id": "raise-memory",
+        "label": "Поднять лимит памяти до 2Gi",
+        "correct": false,
+        "result": "Лимит памяти не влияет на отсутствующий ключ конфигурации: Pod по-прежнему падает на старте, ready 0/3."
+      },
+      {
+        "id": "scale-to-zero",
+        "label": "Масштабировать Deployment до нуля, чтобы остановить падения",
+        "correct": false,
+        "result": "Rollout остановлен, но checkout-api полностью выведен из строя: все заказы получают 503, инцидент повышен до SEV-1."
+      }
+    ],
+    "rootCause": "В образе 2.14.0 появился обязательный placeholder checkout.payments.timeout-ms, но ключ удалили из ConfigMap checkout-config при чистке неиспользуемых параметров. Spring падает при создании бина до открытия порта, kubelet перезапускает контейнер с backoff, readiness не проходит.",
+    "resolutionSteps": [
+      "откатить Deployment на предыдущую ревизию",
+      "восстановить ключ в ConfigMap и проверить остальные обязательные placeholder'ы",
+      "добавить в CI проверку наличия обязательных ключей конфигурации",
+      "повторно выкатить релиз через canary на одном поде",
+      "проверить readiness и метрики 5xx в течение 30 минут"
+    ],
+    "explanation": "Деплой прошёл валидацию образа, но не проверил, что все обязательные ключи конфигурации есть в среде. Spring резолвит placeholder при создании бина, поэтому приложение падает до открытия порта, а kubelet уходит в CrashLoopBackOff. Откат образа — самый быстрый способ вернуть capacity; исправление ConfigMap возвращает релиз. Чтобы не повторялось: держать список обязательных ключей в репозитории, проверять его в CI и на canary, осознанно использовать optional: false и алертить на ready < desired дольше 5 минут."
+  },
+  {
+    "id": "oom-killed",
+    "title": "OOMKilled в image-resizer",
+    "severity": "SEV-2",
+    "service": "image-resizer",
+    "summary": "В 03:40 сработал алерт по рестартам: поды image-resizer перезапускаются каждые 6–8 минут, часть запросов на ресайз возвращает 502. В логах приложения нет OutOfMemoryError, но в событиях пода — OOMKilled с exit code 137. Память контейнера стабильно упирается в лимит 2Gi при обработке крупных изображений. Нужно стабилизировать сервис до утреннего пика.",
+    "evidence": [
+      {
+        "id": "metrics",
+        "kind": "metric",
+        "label": "Память контейнера и JVM",
+        "content": "container_memory_working_set_bytes{pod=\"image-resizer-6b7f9c-2m4\"} = 2.11e9 (limit 2.0e9)\ncontainer_memory_rss{pod=\"image-resizer-6b7f9c-2m4\"} = 1.98e9\njvm_memory_bytes_used{area=\"heap\"} = 1.42e9\njvm_buffer_memory_used_bytes{id=\"direct\"} = 5.2e8\nkube_pod_container_status_restarts_total = 11"
+      },
+      {
+        "id": "events",
+        "kind": "event",
+        "label": "События пода",
+        "content": "Type     Reason      Age   From            Message\nWarning  OOMKilling  2m    kernel-monitor  Memory cgroup out of memory: Killed process 21871 (java), total-vm 3124500kB\nWarning  BackOff     90s   kubelet         Back-off restarting failed container image-resizer\nLast State: Terminated, Reason: OOMKilled, Exit Code: 137"
+      },
+      {
+        "id": "config",
+        "kind": "config",
+        "label": "Ресурсы и JVM-флаги",
+        "content": "resources:\n  requests: memory: 1Gi\n  limits: memory: 2Gi\nenv:\n  JAVA_TOOL_OPTIONS: -Xmx1536m -XX:MaxMetaspaceSize=256m\nMaxDirectMemorySize не задан (по умолчанию равен -Xmx)\nfeature: support_24mp_images=true (включён в релизе 3.8.0)"
+      },
+      {
+        "id": "logs",
+        "kind": "log",
+        "label": "Логи приложения перед убийством",
+        "content": "2026-10-01T03:42:07Z WARN  ImageWorker pool-3-thread-2 - resize 6016x4016 -> 1200x800 took 8400ms\n2026-10-01T03:42:15Z INFO  HealthController - readiness probe ok\n2026-10-01T03:42:19Z INFO  ImageWorker - decoding image source=user-upload size=12MB\nOutOfMemoryError в логе отсутствует: процесс убит ядром до исключения JVM"
+      }
+    ],
+    "actions": [
+      {
+        "id": "rollback",
+        "label": "Откатить релиз 3.8.0 с поддержкой 24 Мп",
+        "correct": true,
+        "result": "После отката до 3.7.2 доля крупных изображений в обработке упала, working set стабилизировался на 1.55 Gi, рестарты прекратились."
+      },
+      {
+        "id": "raise-limit",
+        "label": "Временно поднять memory limit до 3Gi",
+        "correct": true,
+        "result": "Лимит поднят до 3Gi, поды перестали падать, p99 ресайза вернулся к 900 мс. Это временная мера до исправления бюджета памяти."
+      },
+      {
+        "id": "direct-cap",
+        "label": "Задать MaxDirectMemorySize=256m и снизить Xmx до 1g",
+        "correct": true,
+        "result": "Рабочий set снизился до 1.7 Gi, OOMKilled прекратился, p99 вырос на 15% из-за более частого GC. Изменение выкачено вместе с фиксом обработки изображений."
+      },
+      {
+        "id": "delete-pod",
+        "label": "Удалить падающий Pod",
+        "correct": false,
+        "result": "Новый под с тем же лимитом и -Xmx снова упал через 7 минут на первом крупном изображении."
+      },
+      {
+        "id": "lower-heap-only",
+        "label": "Снизить -Xmx до 1g, не ограничивая direct-память",
+        "correct": false,
+        "result": "Heap уменьшился, но direct-буферы и metaspace остались; OOMKilled повторился через 20 минут, при этом частота GC выросла."
+      }
+    ],
+    "rootCause": "Лимит 2Gi, -Xmx1536m и direct-буферы ImageIO/Netty около 500 МБ, metaspace 200 МБ и stack/GC overhead вместе превышают cgroup limit. После включения поддержки 24 Мп нативные буферы выросли, ядро убивает процесс (exit 137) до того, как JVM успевает записать OOM.",
+    "resolutionSteps": [
+      "временно поднять memory limit до 3Gi",
+      "откатить релиз с поддержкой 24 Мп",
+      "настроить -Xmx и MaxDirectMemorySize под cgroup-лимит",
+      "добавить алерт по working_set/limit > 0.9",
+      "профилировать нативные аллокации с Native Memory Tracking"
+    ],
+    "explanation": "Контейнерный лимит — это cgroup, а не heap. JVM учитывает контейнер, но direct-буферы, metaspace, code cache и стеки живут вне heap. При -Xmx1536m в лимите 2Gi остаётся около 500 МБ на всё остальное, а один кадр 24 Мп в ImageIO может занять десятки мегабайт нативных буферов. Ядро убивает процесс без Java-исключения, поэтому в логах нет OOM. Лечение: бюджет памяти = heap + direct + metaspace + запас 15–20%, NMT и алерт на отношение working set к лимиту."
+  },
+  {
+    "id": "cpu-throttling",
+    "title": "CPU throttling в search-api",
+    "severity": "SEV-3",
+    "service": "search-api",
+    "summary": "После включения нового анализатора запросов p99 поиска вырос с 120 до 900 мс, хотя нагрузка не изменилась. Поды не рестартуют, ошибок нет, но метрики показывают throttling: контейнеры упираются в CPU limit 500m. Часть запросов превышает таймаут клиента. Нужно найти причину деградации и вернуть p99 в SLO, не раздувая стоимость кластера.",
+    "evidence": [
+      {
+        "id": "metrics",
+        "kind": "metric",
+        "label": "CPU и latency search-api",
+        "content": "rate(container_cpu_cfs_throttled_seconds_total{container=\"search-api\"}[5m]) = 0.42\ncontainer_cpu_usage_seconds_total{container=\"search-api\"} = 0.49 (limit 0.5)\nhttp_request_duration_seconds{quantile=\"0.99\",service=\"search-api\"} = 0.9 (SLO 0.3)\nhttp_requests_total{service=\"search-api\"} = 1200 rps без роста"
+      },
+      {
+        "id": "trace",
+        "kind": "trace",
+        "label": "Трейс медленного запроса",
+        "content": "span search.query 1.2s\n  span parse_query 0.02s\n  span build_filters 0.03s\n  span rank_candidates 0.95s   (78% времени)\n  span fetch_docs 0.10s\nатрибуты: filter=description~.*sale.*, candidates=214337, full_scan=true"
+      },
+      {
+        "id": "config",
+        "kind": "config",
+        "label": "Ресурсы и флаги",
+        "content": "resources:\n  requests.cpu: 100m\n  limits.cpu: 500m\nJAVA_TOOL_OPTIONS: -XX:ActiveProcessorCount=2\nfeature_flags:\n  search_regex_analyzer: true (включён в 09:15 без релиза)"
+      },
+      {
+        "id": "logs",
+        "kind": "log",
+        "label": "Логи QueryPlanner",
+        "content": "2026-10-01T09:21:44Z WARN  QueryPlanner - full scan fallback for filter 'description~.*sale.*', candidates=214337\n2026-10-01T09:21:47Z WARN  QueryPlanner - full scan fallback for filter 'description~.*sale.*', candidates=212908\n2026-10-01T09:22:01Z WARN  QueryPlanner - full scan fallback, candidates=214337 (повторяется на каждом запросе)"
+      }
+    ],
+    "actions": [
+      {
+        "id": "disable-flag",
+        "label": "Выключить feature-флаг search_regex_analyzer",
+        "correct": true,
+        "result": "Флаг выключен через конфиг за 40 секунд: p99 вернулся к 130 мс, throttling упал до 0,5%, таймауты клиентов прекратились."
+      },
+      {
+        "id": "raise-cpu",
+        "label": "Поднять CPU limit до 2 ядер на pod",
+        "correct": true,
+        "result": "Throttling исчез, p99 снизился до 350 мс, но стоимость выросла на 18%. Оставили как временную меру до переписывания фильтра."
+      },
+      {
+        "id": "add-replicas",
+        "label": "Увеличить число реплик через HPA",
+        "correct": false,
+        "result": "HPA добавил 6 подов, суммарная пропускная способность выросла, но каждый запрос всё равно упирался в 500m: p99 остался около 850 мс."
+      },
+      {
+        "id": "restart",
+        "label": "Перезапустить все поды search-api",
+        "correct": false,
+        "result": "Рестарт ничего не изменил: флаг и лимиты остались прежними, через минуту throttling вернулся."
+      },
+      {
+        "id": "reindex",
+        "label": "Полностью перестроить поисковый индекс",
+        "correct": false,
+        "result": "Перестройка заняла 40 минут и не повлияла на regexp-фильтр: он по-прежнему сканирует 200k кандидатов, p99 не улучшился."
+      }
+    ],
+    "rootCause": "Флаг search_regex_analyzer включил regexp-фильтр по неиндексированному полю description. Планировщик уходит в full scan примерно по 200 тыс. кандидатов на запрос, время ranking растёт в 10 раз, контейнер с лимитом 500m постоянно упирается в квоту.",
+    "resolutionSteps": [
+      "выключить feature-флаг",
+      "подтвердить восстановление p99 и throttling",
+      "переписать фильтр на индексируемое поле или полнотекстовый индекс",
+      "согласовать CPU requests/limits с ActiveProcessorCount",
+      "добавить SLO-алерт на CFS throttling и нагрузочный тест"
+    ],
+    "explanation": "CFS throttling — это не нехватка CPU в кластере, а превышение квоты контейнера: планировщик снимает pod с ядра на остаток периода, и latency растёт ступенями. Лимит 500m при двухъядерном JVM означает, что даже один GC-поток может съесть квоту. Regexp по неиндексированному полю превратил O(log n) в O(n) на запрос. Лечение: убрать full scan, привести CPU requests/limits к реальному профилю, алертить на throttling, а не только на utilization."
+  },
+  {
+    "id": "db-unavailable",
+    "title": "Недоступна primary БД после failover",
+    "severity": "SEV-1",
+    "service": "orders-api",
+    "summary": "В 11:07 заказы перестали создаваться: 100% ошибок на POST /orders, в логах — connection refused к старому IP PostgreSQL. Managed-кластер завершил failover на реплику, но приложение продолжает ходить на прежний primary. Readiness проходит, потому что health-check не проверяет БД. Нужно восстановить запись и не потерять уже принятые заказы.",
+    "evidence": [
+      {
+        "id": "logs",
+        "kind": "log",
+        "label": "Логи Hikari и OrderController",
+        "content": "2026-10-01T11:07:31Z ERROR HikariPool-1 - Exception during pool initialization: java.net.ConnectException: Connection refused\n2026-10-01T11:07:31Z WARN  orders-api - failed to obtain JDBC connection to 10.20.4.17:5432 (attempt 30/30)\n2026-10-01T11:07:33Z ERROR OrderController - POST /orders -> 500\n2026-10-01T11:07:40Z WARN  HealthController - readiness probe ok (БД не проверяется)"
+      },
+      {
+        "id": "metrics",
+        "kind": "metric",
+        "label": "Метрики БД и HTTP",
+        "content": "pg_up{instance=\"orders-primary\"} = 0\npg_replication_lag_seconds{instance=\"orders-primary-b\"} = 0\nhikaricp_connections_active{service=\"orders-api\"} = 0\nhikaricp_connections_pending = 0\nhttp_server_requests_seconds_count{uri=\"/orders\",status=\"500\"} = 100%"
+      },
+      {
+        "id": "events",
+        "kind": "event",
+        "label": "События managed PostgreSQL",
+        "content": "2026-10-01T11:05:12Z Warning Failover 2m managed-postgres Failover completed: new primary db-orders-b, old primary db-orders-a is read-only\n2026-10-01T11:05:13Z Normal  Promoted 2m managed-postgres Instance db-orders-b promoted to primary\nDNS-запись orders-primary.internal обновлена на 10.20.4.28 (новая primary); JVM на подах удерживает старый ответ 10.20.4.17"
+      },
+      {
+        "id": "config",
+        "kind": "config",
+        "label": "Конфигурация подключения",
+        "content": "spring.datasource.url=jdbc:postgresql://orders-primary.internal:5432/orders\nJAVA_TOOL_OPTIONS: -Dsun.net.inetaddr.ttl=3600 (DNS-кэш на час)\nhikari.connection-timeout=30000\nhealth.db.enabled=false\nmanagement.endpoint.health.show-details=never"
+      }
+    ],
+    "actions": [
+      {
+        "id": "restart-pods",
+        "label": "Перезапустить поды orders-api",
+        "correct": true,
+        "result": "После rolling restart поды заново разрешили DNS в новый IP, пул подключился к db-orders-b, 500-е прекратились через 2 минуты."
+      },
+      {
+        "id": "dns-ttl",
+        "label": "Задать TTL DNS и validation query для пула",
+        "correct": true,
+        "result": "Добавлены -Dsun.net.inetaddr.ttl=30 и connection-test-query. В ходе следующего failover приложение переключилось за 25 секунд без рестарта."
+      },
+      {
+        "id": "failover-back",
+        "label": "Вернуть primary на старый узел",
+        "correct": false,
+        "result": "Старый узел остался read-only, приложение по-прежнему кэшировало его IP. Ошибки продолжились, появился риск потери записи."
+      },
+      {
+        "id": "bigger-pool",
+        "label": "Увеличить размер пула соединений",
+        "correct": false,
+        "result": "Пул создал больше попыток подключения к недоступному IP, время ожидания выросло, доля 500-х сохранилась."
+      },
+      {
+        "id": "disable-readiness",
+        "label": "Убрать readiness-проверку, чтобы поды получали трафик",
+        "correct": false,
+        "result": "Поды и так получали трафик, но не могли писать в БД; доля 5xx не изменилась, диагностика усложнилась."
+      }
+    ],
+    "rootCause": "Managed PostgreSQL выполнил failover, DNS-запись обновилась на новый IP, но JVM держала старый ответ час из-за -Dsun.net.inetaddr.ttl=3600. Hikari не пересоздал пул, health-check не проверял БД, поэтому поды оставались Ready и получали заказы, которые не могли записать.",
+    "resolutionSteps": [
+      "перезапустить поды для сброса DNS-кэша",
+      "убедиться, что приложение подключено к новой primary",
+      "настроить короткий DNS TTL и validation query",
+      "включить проверку БД в readiness",
+      "провести учение по failover и проверить алерты"
+    ],
+    "explanation": "Failover БД — штатная операция, но приложение не обязано узнать о ней мгновенно. JVM кэширует DNS согласно sun.net.inetaddr.ttl, и в этом деплое TTL был выставлен в час: старый IP пережил failover. Hikari держит мёртвые соединения, пока не истечёт timeout. Health-check без проверки БД создаёт ложную готовность: под получает трафик, но не может писать. Правильная схема: короткий DNS TTL для БД, validation и eviction соединений, readiness с проверкой записи, автоматический failover-тест в CI и отдельный degraded-режим для чтения."
+  },
+  {
+    "id": "dns-failure",
+    "title": "DNS-отказы после NetworkPolicy",
+    "severity": "SEV-1",
+    "service": "payment-gateway",
+    "summary": "После раскатки NetworkPolicy в namespace payments 80% вызовов внешнего провайдера падают с UnknownHostException. Уже установленные соединения работают, новые — нет. Приложение не рестартовало, нагрузка обычная. Дежурный видит всплеск 502 на оплату и должен понять, что сломалось на сетевом уровне, не откатывая всё подряд.",
+    "evidence": [
+      {
+        "id": "logs",
+        "kind": "log",
+        "label": "Логи PaymentClient",
+        "content": "2026-10-01T14:02:10Z ERROR PaymentClient - POST https://api.pay-provider.com/v1/charge failed: java.net.UnknownHostException: api.pay-provider.com\n2026-10-01T14:02:11Z WARN  PaymentClient - retry 1/3 after 200ms\n2026-10-01T14:02:12Z ERROR PaymentClient - POST https://api.pay-provider.com/v1/charge failed: java.net.UnknownHostException: api.pay-provider.com\n2026-10-01T14:02:12Z ERROR PaymentController - payment 8f21c7 -> 502"
+      },
+      {
+        "id": "metrics",
+        "kind": "metric",
+        "label": "DNS и ошибки оплат",
+        "content": "rate(dns_resolution_failures_total{namespace=\"payments\"}[5m]) = 47/s\nhttp_client_requests_failed_total{client=\"pay-provider\"} = 82%\ncoredns_request_duration_seconds{quantile=\"0.99\"} = 0.002\nnode_network_receive_drop_total существенно не вырос"
+      },
+      {
+        "id": "trace",
+        "kind": "trace",
+        "label": "Трейс упавшего платежа",
+        "content": "span POST /payments 0.8s (error)\n  span resolve api.pay-provider.com 0.7s (error: no such host)\n  span charge не начат\n  http.status=502, dns.server=10.96.0.10, dns.protocol=udp"
+      },
+      {
+        "id": "config",
+        "kind": "config",
+        "label": "NetworkPolicy payments-egress-deny",
+        "content": "apiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata:\n  name: payments-egress-deny\n  namespace: payments\nspec:\n  podSelector:\n    matchLabels:\n      app: payment-gateway\n  policyTypes: [Egress]\n  egress: []\nсоздана 2026-10-01T13:58:44Z"
+      }
+    ],
+    "actions": [
+      {
+        "id": "allow-dns",
+        "label": "Добавить в политику разрешение UDP/TCP 53 к kube-dns",
+        "correct": true,
+        "result": "Egress-правило для DNS добавлено: резолв восстановился за 10 секунд, ошибки оплат упали до нуля."
+      },
+      {
+        "id": "delete-policy",
+        "label": "Удалить NetworkPolicy целиком",
+        "correct": true,
+        "result": "Политика удалена: DNS и внешние вызовы восстановились, но вернулся весь исходящий трафик. Использовано как временная мера с последующим ужесточением."
+      },
+      {
+        "id": "restart-pods",
+        "label": "Перезапустить поды payment-gateway",
+        "correct": false,
+        "result": "Политика применяется к namespace: новые поды точно так же не могут резолвить имена, ошибки сохранились."
+      },
+      {
+        "id": "scale-coredns",
+        "label": "Увеличить число реплик CoreDNS",
+        "correct": false,
+        "result": "CoreDNS не был перегружен (p99 2 мс). Добавление реплик не помогло: пакеты просто не доходили до него."
+      },
+      {
+        "id": "dns-cache",
+        "label": "Уменьшить TTL DNS-кэша в JVM",
+        "correct": false,
+        "result": "Запросы вообще не уходили, UnknownHostException возникал на этапе резолва; изменение TTL ни на что не повлияло."
+      }
+    ],
+    "rootCause": "Новая egress NetworkPolicy с пустым списком разрешённых направлений заблокировала DNS (UDP/TCP 53) в namespace payments. CoreDNS жив, но недоступен для подов, поэтому новые резолвы падают, а established TCP-соединения к провайдеру работают, пока не закроются.",
+    "resolutionSteps": [
+      "разрешить DNS egress в NetworkPolicy",
+      "проверить резолв из пода через getent hosts",
+      "наблюдать восстановление оплат и 5xx",
+      "прогнать политику через canary и тест DNS в CI",
+      "описать runbook для сетевых блокировок"
+    ],
+    "explanation": "NetworkPolicy не блокирует трафик, пока не появится политика с policyTypes: Egress и пустым egress — тогда namespace становится deny-all для исходящих, включая DNS. Приложение выглядит живым, health-check проходит, а любой новый hostname не резолвится. Диагностика: проверить, что CoreDNS жив, и посмотреть, доходят ли пакеты; kubectl exec с getent hosts быстро отделяет DNS от приложения. Профилактика: шаблон egress-политики с обязательным DNS-правилом, canary на один под, тест резолва в CI и алерт на dns_resolution_failures."
+  },
+  {
+    "id": "connection-pool-exhaustion",
+    "title": "Исчерпание пула соединений inventory-api",
+    "severity": "SEV-2",
+    "service": "inventory-api",
+    "summary": "После масштабирования inventory-api до 40 подов начались таймауты: HikariCP не выдаёт соединения, очередь ожидания растёт, p99 достигает 30 секунд. Ошибки идут волнами, часть подов в порядке — похоже на нехватку соединений в БД, а не на отказ приложения. Нужно снизить давление на PostgreSQL, не потеряв пропускную способность.",
+    "evidence": [
+      {
+        "id": "metrics",
+        "kind": "metric",
+        "label": "Пул и PostgreSQL",
+        "content": "hikaricp_connections_active{service=\"inventory-api\"} = 50 (max 50)\nhikaricp_connections_pending = 312\nhikaricp_connections_timeout_total = 1200/min\npg_stat_activity_count = 498 (max_connections 500)\nhttp_server_requests_seconds{quantile=\"0.99\"} = 30"
+      },
+      {
+        "id": "logs",
+        "kind": "log",
+        "label": "Логи HikariPool",
+        "content": "2026-10-01T16:12:03Z WARN  HikariPool-1 - Connection is not available, request timed out after 30000ms (total=50, active=50, idle=0, waiting=312)\n2026-10-01T16:12:04Z ERROR InventoryService - failed to reserve stock for sku=8842: pool timeout\n2026-10-01T16:12:05Z WARN  HikariPool-1 - Connection is not available, request timed out after 30000ms (total=50, active=50, idle=0, waiting=312) (повторяется)"
+      },
+      {
+        "id": "trace",
+        "kind": "trace",
+        "label": "Трейс запроса резервирования",
+        "content": "span POST /inventory/reserve 30.1s (error)\n  span jdbc SELECT id, available FROM inventory WHERE sku = $1 FOR UPDATE 29.8s\n  span update stock 0.1s\n  attributes: pod=inventory-api-5f8c, pool_active=50, pool_waiting=312\n  расчёт: 40 подов × 50 соединений = 2000 > max_connections 500"
+      },
+      {
+        "id": "config",
+        "kind": "config",
+        "label": "Hikari, HPA и PostgreSQL",
+        "content": "spring.datasource.hikari.maximum-pool-size=50\nHPA: minReplicas=4, maxReplicas=40, target CPU 70%\nPostgreSQL: max_connections=500\nstatement_timeout=0\nidle_in_transaction_session_timeout=0"
+      }
+    ],
+    "actions": [
+      {
+        "id": "reduce-pool",
+        "label": "Снизить maximum-pool-size до 12 и ограничить HPA 30 подами",
+        "correct": true,
+        "result": "Максимум 360 соединений, очередь ожидания исчезла, p99 вернулся к 180 мс, ошибки прекратились."
+      },
+      {
+        "id": "kill-queries",
+        "label": "Завершить транзакции старше 5 минут",
+        "correct": true,
+        "result": "Семь долгих транзакций завершены, пул освободился за 20 секунд, ошибки прекратились. Это временная мера."
+      },
+      {
+        "id": "raise-max-connections",
+        "label": "Поднять max_connections в PostgreSQL до 2000",
+        "correct": false,
+        "result": "Ошибки на время ушли, но память PostgreSQL выросла, latency деградировала из-за конкуренции за CPU, а следующее масштабирование снова упёрлось в лимит."
+      },
+      {
+        "id": "restart-all",
+        "label": "Одновременно перезапустить все поды",
+        "correct": false,
+        "result": "Рестарт обнулил пулы и устроил шторм подключений: часть запросов потерялась, ошибки вернулись через 10 минут."
+      },
+      {
+        "id": "raise-hpa",
+        "label": "Поднять maxReplicas до 80",
+        "correct": false,
+        "result": "Больше подов — больше соединений: PostgreSQL упёрся в max_connections ещё быстрее, доля ошибок выросла."
+      }
+    ],
+    "rootCause": "HPA поднял число подов до 40, каждый держит до 50 соединений — потенциально 2000 при лимите PostgreSQL 500. Часть транзакций долгая (SELECT FOR UPDATE без statement_timeout), соединения не освобождаются, очередь ожидания растёт и каскадно замедляет все запросы.",
+    "resolutionSteps": [
+      "ограничить размер пула и число подов",
+      "завершить долгие транзакции",
+      "включить statement_timeout и idle_in_transaction_session_timeout",
+      "вынести тяжёлые запросы или добавить PgBouncer",
+      "алертить на pending, timeouts и pg_stat_activity"
+    ],
+    "explanation": "Пул соединений — это множитель: 40 подов × 50 = 2000 соединений при лимите 500. PostgreSQL выделяет процесс и память на каждое соединение, поэтому «просто поднять max_connections» переносит проблему в CPU и память. HPA по CPU не знает о БД и спокойно масштабирует сервис за пределы ёмкости стореджа. Правильно: бюджет соединений на сервис, statement_timeout и idle_in_transaction_session_timeout, PgBouncer в transaction-режиме, алерты на pending/timeout и load-shedding до того, как очередь вырастет."
+  },
+  {
+    "id": "high-latency",
+    "title": "Рост latency feed-api после релиза",
+    "severity": "SEV-2",
+    "service": "feed-api",
+    "summary": "После вечернего релиза p99 ленты вырос с 250 до 1800 мс, при этом CPU и память в норме, ошибок почти нет. Доля попаданий в кэш резко упала, в трейсах видно, что почти каждый запрос идёт в БД и выполняет десятки однотипных запросов. Нагрузка не менялась. Нужно вернуть latency до утреннего пика и понять, что изменилось в релизе.",
+    "evidence": [
+      {
+        "id": "metrics",
+        "kind": "metric",
+        "label": "Кэш и latency",
+        "content": "cache_hits_ratio{cache=\"feed\"} = 0.41 (было 0.96)\nhttp_request_duration_seconds{quantile=\"0.99\",service=\"feed-api\"} = 1.8 (SLO 0.4)\ndb_queries_per_request = 47 (было 3)\npg_active_connections = 280\nredis_ops_per_sec снизился на 55%"
+      },
+      {
+        "id": "trace",
+        "kind": "trace",
+        "label": "Трейс сборки ленты",
+        "content": "span GET /feed 1.7s\n  span cache.get feed:v42:user:9182 0.3ms (miss)\n  span db.query posts WHERE id = ANY($1) [20 ids] 12ms × 1\n  span db.query authors WHERE id = ANY($1) 8ms × 20\n  span db.query media WHERE post_id = ANY($1) 9ms × 20\n  span db.query counts WHERE post_id = ANY($1) 6ms × 6\n  span rank 40ms\n  attributes: n_plus_one=true, posts=20, associations=47"
+      },
+      {
+        "id": "logs",
+        "kind": "log",
+        "label": "Логи FeedRepository и Hibernate",
+        "content": "2026-10-01T20:14:22Z WARN  FeedRepository - cache miss for key feed:v42:user:9182\n2026-10-01T20:14:22Z WARN  Hibernate - N+1 queries detected: 47 associations loaded for 20 posts\n2026-10-01T20:14:23Z WARN  FeedRepository - cache miss for key feed:v42:user:9183\n(до релиза ключ был feed:v41:user:9182 и TTL 5m)"
+      },
+      {
+        "id": "config",
+        "kind": "config",
+        "label": "Изменения релиза 7.4.0",
+        "content": "FEED_CACHE_VERSION=42 (было 41), TTL не изменён\nновый маппинг author загружается лениво: @ManyToOne(fetch=LAZY) без join fetch\nfeature flag feed_ranking_v2=true\nвремя релиза 2026-10-01T19:40:00Z"
+      }
+    ],
+    "actions": [
+      {
+        "id": "rollback",
+        "label": "Откатить релиз 7.4.0",
+        "correct": true,
+        "result": "Релиз откатан: ключ v41 снова совпал с прогретым кэшем, p99 вернулся к 260 мс за 3 минуты."
+      },
+      {
+        "id": "warm-cache",
+        "label": "Прогреть кэш и включить join fetch",
+        "correct": true,
+        "result": "Кэш прогрет по топ-100k пользователей, запросы авторов объединены в join fetch: hit ratio 0.94, p99 320 мс."
+      },
+      {
+        "id": "restart-redis",
+        "label": "Перезапустить Redis",
+        "correct": false,
+        "result": "Рестарт уничтожил остатки кэша, hit ratio упал до нуля, latency выросла до 3 с, ошибки усилились."
+      },
+      {
+        "id": "raise-timeout",
+        "label": "Увеличить таймаут запросов к БД",
+        "correct": false,
+        "result": "Таймаут не ускорил запросы, а лишь позволил большему числу из них висеть; p99 не изменился."
+      },
+      {
+        "id": "scale-pods",
+        "label": "Увеличить число подов feed-api",
+        "correct": false,
+        "result": "Больше подов — больше одновременных N+1 запросов; PostgreSQL стал ещё медленнее, p99 вырос."
+      }
+    ],
+    "rootCause": "Релиз поднял версию ключа кэша с v41 на v42, что одномоментно сделало весь кэш холодным. При холодном кэше новый ленивый маппинг авторов дал N+1: 47 запросов на одну ленту. Совокупность cold cache и N+1 перегрузила PostgreSQL, p99 вырос в семь раз.",
+    "resolutionSteps": [
+      "откатить релиз",
+      "включить join fetch или батчинг ассоциаций",
+      "прогреть кэш и вернуть совместимую версию ключа",
+      "добавить тест на N+1 и SLO по cache hit ratio",
+      "выкатить повторно через canary"
+    ],
+    "explanation": "Смена версии ключа кэша — это фактически полная инвалидация, даже если TTL не менялся. Одновременно релиз добавил ленивую загрузку автора, и каждый пост в ленте стал отдельным запросом: 20 постов × 2 плюс служебные = 47 запросов. Холодный кэш и N+1 дают квадратичный рост нагрузки на БД. Лечение: не менять префикс без прогрева, использовать join fetch или batch size, считать запросы на запрос в CI, алертить на hit ratio и p99, выкатывать через canary с проверкой кэша."
+  },
+  {
+    "id": "consumer-lag",
+    "title": "Лаг consumer'ов в notification-worker",
+    "severity": "SEV-3",
+    "service": "notification-worker",
+    "summary": "Очередь уведомлений растёт третий час: lag превысил 2,5 млн сообщений, часть пользователей не получает push. Консьюмеры живы, но постоянно ребалансируются, а один partition не двигается вовсе. Похоже на poison message, который бесконечно ретраится. Нужно остановить рост лага и не потерять остальные уведомления.",
+    "evidence": [
+      {
+        "id": "metrics",
+        "kind": "metric",
+        "label": "Лаг и ребалансы",
+        "content": "kafka_consumergroup_lag{group=\"notification-worker\"} = 2540000 и растёт\nkafka_consumergroup_rebalance_rate = 6/час\npartition 3 lag = 890000, offset не меняется 40 минут\nconsumer_process_records_max = 1200 мс (max.poll.interval.ms 300000)\nkafka_consumer_fetch_latency_p99 = 45 мс"
+      },
+      {
+        "id": "logs",
+        "kind": "log",
+        "label": "Логи NotificationWorker",
+        "content": "2026-10-01T18:03:12Z ERROR NotificationWorker - failed to process event id=8f2c41: java.lang.IllegalArgumentException: unknown channel PUSH_V3\n2026-10-01T18:03:12Z WARN  KafkaListener - retrying partition 3 offset 884213 (attempt 7)\n2026-10-01T18:03:13Z ERROR NotificationWorker - unknown channel PUSH_V3 (повторяется каждые 2 с)"
+      },
+      {
+        "id": "trace",
+        "kind": "trace",
+        "label": "Трейс обработки сообщения",
+        "content": "span process notification id=8f2c41 2.1s (error)\n  span render template 10ms\n  span channelResolver.resolve(PUSH_V3) 2.0s (error: unknown enum constant)\n  side_effects: нет\n  retry: бесконечный, offset не коммитится"
+      },
+      {
+        "id": "config",
+        "kind": "config",
+        "label": "Настройки listener",
+        "content": "listener:\n  ack-mode: record\n  max.poll.records: 500\n  retry: maxAttempts = бесконечно (стандартный error handler)\n  dead-letter-topic: не настроен\npartition key: user_id"
+      }
+    ],
+    "actions": [
+      {
+        "id": "dlq",
+        "label": "Настроить finite retry и отправить poison-сообщение в DLQ",
+        "correct": true,
+        "result": "DefaultErrorHandler с лимитом попыток и DeadLetterPublishingRecoverer: сообщение ушло в DLQ, partition 3 продолжил чтение, лаг начал падать."
+      },
+      {
+        "id": "skip-offset",
+        "label": "Временно сдвинуть offset partition 3 на +1, сохранив payload",
+        "correct": true,
+        "result": "Обработка пошла, лаг снижается. Сообщение потеряно для автоматической обработки, payload сохранён для ручного разбора — допустимо только как временная мера."
+      },
+      {
+        "id": "scale-consumers",
+        "label": "Добавить ещё 6 консьюмеров",
+        "correct": false,
+        "result": "Partition 3 по-прежнему стоит, ребалансы участились, суммарный лаг не снизился."
+      },
+      {
+        "id": "restart",
+        "label": "Перезапустить Deployment notification-worker",
+        "correct": false,
+        "result": "После рестарта offset partition 3 снова вернулся к poison-сообщению, через минуту лаг опять начал расти."
+      },
+      {
+        "id": "more-partitions",
+        "label": "Увеличить число партиций топика",
+        "correct": false,
+        "result": "Проблема в конкретном offset, а не в параллелизме: новый partition получил свою нагрузку, lag продолжил расти."
+      }
+    ],
+    "rootCause": "В поток попал event с новым каналом PUSH_V3, которого нет в реестре каналов. Обработчик бросает IllegalArgumentException, Spring Kafka по умолчанию ретраит бесконечно, offset не коммитится. Partition 3 стоит, лаг растёт, периодические ребалансы усугубляют ситуацию.",
+    "resolutionSteps": [
+      "вывести poison-сообщение в DLQ",
+      "добавить обработку PUSH_V3 или валидацию на входе",
+      "настроить finite retry с backoff и DLQ",
+      "проверить лаг и здоровье консьюмеров",
+      "добавить алерт на застрявший partition"
+    ],
+    "explanation": "Бесконечный retry в consumer'е — это блокировка partition: offset не коммитится, сообщения за ним не читаются, лаг растёт линейно. Ребалансы возникают, когда обработка превышает max.poll.interval.ms, и усугубляют проблему. Scaling и рестарты не помогают, потому что состояние ошибки детерминировано. Правильно: finite retry с backoff, DLQ, валидация схемы на входе, алерт на lag и на «offset не меняется N минут», а также runbook на ручное продвижение offset с сохранением payload."
+  },
+  {
+    "id": "node-loss",
+    "title": "Потеря узла и деградация recommendations",
+    "severity": "SEV-2",
+    "service": "recommendations",
+    "summary": "В 02:15 узел worker-17 перешёл в NotReady, и recommendations потерял часть шардов: 38% запросов к ним отвечают таймаутом. Остальные поды живы, но распределение реплик оказалось неудачным — все три копии одного шарда были на одном узле. Нужно восстановить сервис и снизить риск повторения.",
+    "evidence": [
+      {
+        "id": "events",
+        "kind": "event",
+        "label": "Состояние узла и подов",
+        "content": "kubectl get nodes: worker-17 NotReady 4m\nkubectl describe node worker-17: Kubelet stopped posting node status\nkubectl get pods -o wide: recs-shard-7-0, recs-shard-7-1, recs-shard-7-2 все на worker-17\nevent: pod recs-shard-7-1 evicted from worker-17"
+      },
+      {
+        "id": "metrics",
+        "kind": "metric",
+        "label": "Доступность шарда",
+        "content": "kube_node_status_condition{node=\"worker-17\",condition=\"Ready\"} = 0\nrecommendations_requests_failed = 38%\nrecs_shard_leader{shard=\"7\"} = 0\navailable_replicas{deployment=\"recs-shard-7\"} = 0/3"
+      },
+      {
+        "id": "logs",
+        "kind": "log",
+        "label": "Логи ShardRouter",
+        "content": "2026-10-01T02:15:40Z WARN  ShardRouter - no leader for shard 7, falling back to empty recommendations\n2026-10-01T02:15:41Z ERROR RecommendationController - GET /recs -> 503 for 38% requests\n2026-10-01T02:16:02Z INFO  PodEviction - pod recs-shard-7-1 evicted from worker-17"
+      },
+      {
+        "id": "config",
+        "kind": "config",
+        "label": "Размещение и PDB",
+        "content": "topologySpreadConstraints: отсутствует\npodAntiAffinity: не задан\ndeployment recs-shard-7: replicas=3\nPDB: minAvailable=2\nnode pool: 3 зоны, worker-17 в zone-a"
+      }
+    ],
+    "actions": [
+      {
+        "id": "drain",
+        "label": "Cordon worker-17 и дождаться taint-based eviction подов",
+        "correct": true,
+        "result": "Узел переведён в scheduling disabled, node controller эвакуировал поды после toleration, они пересозданы на других узлах; лидер шарда 7 выбран за 90 секунд, ошибки упали до нуля."
+      },
+      {
+        "id": "topology",
+        "label": "Добавить topologySpreadConstraints и podAntiAffinity",
+        "correct": true,
+        "result": "Реплики распределены по зонам и хостам; следующий тест с потерей узла не привёл к потере шарда."
+      },
+      {
+        "id": "delete-pvc",
+        "label": "Удалить PVC шарда 7, чтобы пересоздать поды",
+        "correct": false,
+        "result": "PVC уничтожил данные шарда, восстановление из снапшота заняло 40 минут, сервис деградировал сильнее."
+      },
+      {
+        "id": "more-replicas",
+        "label": "Увеличить replicas до 5 без anti-affinity",
+        "correct": false,
+        "result": "Пять реплик снова разместились без гарантий по узлам; при следующей потере ситуация повторилась бы."
+      },
+      {
+        "id": "restart-all",
+        "label": "Перезапустить весь StatefulSet recommendations",
+        "correct": false,
+        "result": "Одновременный рестарт всех шардов вызвал выборы лидеров и всплеск ошибок; часть запросов потерялась, эффект хуже локального drain."
+      }
+    ],
+    "rootCause": "Все три реплики шарда 7 были размещены на worker-17: не было topologySpreadConstraints и podAntiAffinity. При потере узла шард остался без лидера и реплик, роутер не смог переключиться. PDB не помогает, потому что eviction не может сохранить две доступные реплики — их физически нет.",
+    "resolutionSteps": [
+      "cordon узла и ожидание eviction подов",
+      "дождаться пересоздания подов и выбора лидера",
+      "добавить topology spread и anti-affinity",
+      "проверить PDB и квоты",
+      "провести chaos-тест на потерю узла"
+    ],
+    "explanation": "Kubernetes не гарантирует распределение реплик по узлам, если это не задано явно. PDB ограничивает добровольные eviction, но не спасает от отказа узла. Один узел с тремя репликами — это единая точка отказа, замаскированная под HA. Проверять надо не replicas=3, а «три реплики в разных зонах»; для stateful-шардов добавлять anti-affinity, topology spread и алерт на отсутствие лидера. Chaos-тест «убить узел» должен быть регулярным."
+  },
+  {
+    "id": "http-5xx-spike",
+    "title": "Всплеск 5xx в checkout после включения флага",
+    "severity": "SEV-2",
+    "service": "checkout-api",
+    "summary": "После включения feature-флага new_discount_engine на 60% трафика доля 5xx выросла с 0,2% до 18%. Ошибки сосредоточены в оформлении заказа, в логах — NullPointerException в расчёте скидки. Флаг включили без релиза, поэтому откат деплоя не очевиден. Нужно быстро вернуть checkout в норму и понять, почему тесты не поймали дефект.",
+    "evidence": [
+      {
+        "id": "metrics",
+        "kind": "metric",
+        "label": "Доля 5xx и флаг",
+        "content": "http_server_requests_5xx_ratio{uri=\"/checkout\"} = 0.18 (было 0.002)\nhttp_server_requests_5xx_ratio{flag=\"new_discount_engine\"} = 0.31\ncheckout_success_rate = 82%\nfeature_flag_evaluation{flag=\"new_discount_engine\",variant=\"on\"} = 60%"
+      },
+      {
+        "id": "logs",
+        "kind": "log",
+        "label": "Логи CheckoutService",
+        "content": "2026-10-01T12:31:07Z ERROR CheckoutService - POST /checkout failed: java.lang.NullPointerException: Cannot invoke \"Coupon.percent()\" because \"coupon\" is null\n\tat DiscountCalculator.applyNewEngine(DiscountCalculator.java:142)\n\tat CheckoutService.calculateTotal(CheckoutService.java:88)\n2026-10-01T12:31:08Z ERROR CheckoutController - order 77f3a1 -> 500"
+      },
+      {
+        "id": "trace",
+        "kind": "trace",
+        "label": "Трейс заказа без промокода",
+        "content": "span POST /checkout 120ms (error)\n  span discount.applyNewEngine 2ms (error: NullPointerException)\n  span payment.authorize не начат\n  attributes: coupon=null, flag=new_discount_engine, http.status=500"
+      },
+      {
+        "id": "config",
+        "kind": "config",
+        "label": "Конфигурация флага",
+        "content": "feature_flags:\n  new_discount_engine:\n    enabled: true\n    rollout: 60%\n    fallback: old_engine\nDeploy 7.8.2 от 2026-09-30 не менялся: флаг включён отдельно в 12:29"
+      }
+    ],
+    "actions": [
+      {
+        "id": "disable-flag",
+        "label": "Выключить флаг new_discount_engine",
+        "correct": true,
+        "result": "Флаг выключен через полминуты: доля 5xx вернулась к 0,2%, оформление заказов восстановилось."
+      },
+      {
+        "id": "null-fix",
+        "label": "Добавить проверку coupon == null и тест на заказ без промокода",
+        "correct": true,
+        "result": "После выкатки 7.8.3 и повторного включения флага на 1% ошибок нет, fallback срабатывает при исключении."
+      },
+      {
+        "id": "rollback-deploy",
+        "label": "Откатить Deployment на 7.8.1",
+        "correct": false,
+        "result": "Флаг хранится отдельно от образа: новый код остался активен, 5xx сохранились, откат ничего не дал."
+      },
+      {
+        "id": "scale",
+        "label": "Увеличить число реплик checkout-api",
+        "correct": false,
+        "result": "Больше подов не влияет на детерминированный NPE: доля ошибок не изменилась."
+      },
+      {
+        "id": "retry",
+        "label": "Добавить retry на 5xx в checkout",
+        "correct": false,
+        "result": "Retry усилил нагрузку и увеличил число повторных списаний; ошибка воспроизводилась снова."
+      }
+    ],
+    "rootCause": "Новый движок скидок предполагает, что coupon всегда не null, но для заказов без промокода он null. Исключение не перехвачено, поэтому fallback на old_engine не срабатывает. Флаг включили на 60% без canary-проверки и без теста на заказ без купона.",
+    "resolutionSteps": [
+      "выключить флаг",
+      "подтвердить восстановление доли 5xx",
+      "исправить обработку null и добавить тест",
+      "включить флаг на 1% через canary",
+      "добавить обязательный fallback и алерт на 5xx по варианту"
+    ],
+    "explanation": "Feature flag — это тоже деплой, просто без сборки: он меняет поведение в проде и должен проходить те же стадии. Здесь 10% трафика получили ветку, которая падала на легальном сценарии «без купона», а fallback не сработал, потому что исключение вылетало до его проверки. Откат образа не помогает, если флаг живёт отдельно. Правильно: тесты на все ветки, canary 1% с автоматическим откатом по 5xx, fallback внутри того же try/catch, алерт на рост 5xx по варианту флага."
+  }
+]

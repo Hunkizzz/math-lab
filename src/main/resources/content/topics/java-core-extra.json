@@ -1,0 +1,246 @@
+[
+  {
+    "id": "java-core-exceptions",
+    "title": "Исключения: иерархия, ресурсы, дизайн API",
+    "section": "java-core",
+    "levels": [
+      1,
+      2
+    ],
+    "summary": "Checked vs unchecked, try-with-resources, подавленные исключения и как не превратить обработку ошибок в антипаттерн.",
+    "prerequisites": [
+      "java-core-oop"
+    ],
+    "tags": [
+      "exceptions",
+      "java-core"
+    ],
+    "sections": [
+      {
+        "heading": "Определение",
+        "body": "`Throwable` делится на `Error` (не восстанавливаемые сбои JVM: OOM, StackOverflow), `Exception` и `RuntimeException`. Checked-исключения компилятор требует обработать или объявить; unchecked — нет. Это различие про **контракт API**, а не про серьёзность ошибки."
+      },
+      {
+        "heading": "Зачем это нужно",
+        "body": "Исключения отделяют нормальный поток от ошибочного и сохраняют стек вызовов. Правильная иерархия доменных исключений позволяет вызывающему коду различать сценарии (не найдено / конфликт / недоступно), а try-with-resources гарантирует освобождение ресурсов даже при сбое."
+      },
+      {
+        "heading": "Как это работает",
+        "body": "`try-with-resources` вызывает `close()` в обратном порядке открытия; если и тело, и close бросают исключение, исходное остаётся основным, а второе добавляется в `getSuppressed()`. `finally` выполняется всегда, кроме `System.exit`/краха JVM. Повторный `throw` в finally затирает исходное исключение — классическая ошибка."
+      },
+      {
+        "heading": "Практический пример",
+        "body": "```java\ntry (var reader = Files.newBufferedReader(path)) {\n    return reader.lines().count();\n} catch (NoSuchFileException e) {\n    throw new DomainException(\"config missing: \" + path, e);\n}\n```\n\nПричина (`cause`) сохраняется — это важно для диагностики. Не логируйте и не пробрасывайте одно и то же исключение дважды."
+      },
+      {
+        "heading": "Типичные ошибки",
+        "body": "- Ловить `Exception`/`Throwable` и глотать ошибку.\n- Использовать исключения для управления обычным потоком (например, выход из цикла).\n- Терять cause при оборачивании.\n- Бросать checked-исключения из лямбд, где это неудобно, вместо доменного unchecked.\n- `System.out.println` вместо логгера и структурированного контекста."
+      },
+      {
+        "heading": "Ограничения и компромиссы",
+        "body": "Создание исключения с заполненным стеком дорого; для частых ожидаемых ситуаций лучше возвращать результат (Optional, Result-тип). Checked-исключения заставляют обрабатывать, но загрязняют сигнатуры и плохо работают с функциональными интерфейсами. На границах приложения их обычно переводят в доменные unchecked."
+      }
+    ],
+    "questions": [
+      {
+        "question": "Когда стоит делать исключение checked, а когда unchecked?",
+        "answer": "Checked — если вызывающий может и должен восстановиться (например, отсутствие файла конфигурации). Unchecked — для программных ошибок (нарушение контракта, неверные аргументы) и для ситуаций, где восстановление невозможно на этом уровне. На практике библиотеки всё чаще используют unchecked + доменные типы, потому что checked плохо комбинируются с лямбдами и требуют обёртывания.",
+        "level": 3
+      },
+      {
+        "question": "Что произойдёт с исключением из close() при try-with-resources?",
+        "answer": "Если тело try бросило исключение, а close() тоже бросает, то основным становится исключение из тела, а исключение close() добавляется в suppressed. Если тело завершилось нормально, исключение из close() становится основным. Именно поэтому try-with-resources надёжнее ручного finally: он не теряет исходную причину.",
+        "level": 3
+      }
+    ],
+    "related": [
+      "java-core-oop",
+      "java-core-immutability"
+    ],
+    "practiceProblemIds": []
+  },
+  {
+    "id": "java-core-streams",
+    "title": "Stream API: ленивость, порядок и побочные эффекты",
+    "section": "java-core",
+    "levels": [
+      2,
+      3
+    ],
+    "summary": "Почему stream не коллекция, как работает ленивая цепочка, чем отличаются intermediate и terminal операции, и когда parallelStream вредит.",
+    "prerequisites": [
+      "java-core-oop"
+    ],
+    "tags": [
+      "streams",
+      "functional",
+      "java-core"
+    ],
+    "sections": [
+      {
+        "heading": "Определение",
+        "body": "Stream — последовательность элементов с поддержкой агрегатных операций. Это не структура данных: элементы не хранятся, поток одноразовый, а вычисления ленивы до terminal-операции. `map/filter/sorted/distinct` — intermediate, `collect/forEach/reduce/count` — terminal."
+      },
+      {
+        "heading": "Зачем это нужно",
+        "body": "Декларативный код вместо циклов с ручной аккумуляцией, композиция операций и потенциальная параллельность. Stream удобен для преобразований коллекций, группировок и агрегатов, но не заменяет обычный цикл там, где важны контроль памяти и простота."
+      },
+      {
+        "heading": "Как это работает",
+        "body": "Цепочка собирается в pipeline: источник → intermediate → terminal. Ленивость означает, что `filter` не выполняется, пока не вызван terminal; за один проход элементы обрабатываются по одному (для последовательного stream). `sorted` и `distinct` — stateful, требуют буферизации. `parallelStream` использует ForkJoinPool.commonPool и даёт выигрыш только на большом объёме CPU-bound работы с хорошо разделяемым источником."
+      },
+      {
+        "heading": "Практический пример",
+        "body": "```java\nMap<String, List<Order>> byCity = orders.stream()\n        .filter(o -> o.total().compareTo(BigDecimal.ZERO) > 0)\n        .collect(Collectors.groupingBy(Order::city));\n```\n\n`groupingBy` с downstream-коллектором позволяет сразу считать суммы: `groupingBy(Order::city, summingBy(Order::total))`. Порядок в `HashMap` не гарантирован — используйте `LinkedHashMap`/`TreeMap` при необходимости."
+      },
+      {
+        "heading": "Типичные ошибки",
+        "body": "- Использовать stream повторно (IllegalStateException).\n- Побочные эффекты в `map`/`filter` вместо `forEach`/`collect` — ломает ленивость и параллельность.\n- `parallelStream` для I/O-bound задач: commonPool блокируется.\n- Забывать, что `findFirst`/`limit` могут не выполнить весь pipeline.\n- Сравнивать `reduce` и `collect`: reduce предполагает ассоциативную immutable-операцию."
+      },
+      {
+        "heading": "Ограничения и компромиссы",
+        "body": "Stream добавляет аллокации и накладные расходы на маленьких коллекциях; иногда обычный цикл быстрее и читаемее. Отладка pipeline сложнее из-за лямбд. Параллельные stream непредсказуемы при общем commonPool и плохо сочетаются с блокирующими вызовами; для I/O лучше явные Executor/CompletableFuture."
+      }
+    ],
+    "questions": [
+      {
+        "question": "Почему stream нельзя переиспользовать?",
+        "answer": "Stream хранит состояние выполнения pipeline (источник, промежуточные операции, флаг потребления). После terminal-операции он считается потреблённым, и повторный вызов бросает IllegalStateException. Это следствие ленивой модели: источник мог быть уже прочитан. Нужен новый stream — создавайте его из коллекции заново.",
+        "level": 2
+      },
+      {
+        "question": "Когда parallelStream действительно ускоряет?",
+        "answer": "Когда работа CPU-bound, объём данных большой, источник хорошо делится (ArrayList, массивы, IntStream.range), а операции не блокирующие и без общего изменяемого состояния. Накладные расходы на split/merge и общий ForkJoinPool делают параллельность вредной для маленьких коллекций, I/O и задач с синхронизацией.",
+        "level": 3
+      }
+    ],
+    "related": [
+      "java-core-oop",
+      "java-core-optional"
+    ],
+    "practiceProblemIds": []
+  },
+  {
+    "id": "java-core-optional",
+    "title": "Optional: где он помогает и где вредит",
+    "section": "java-core",
+    "levels": [
+      2,
+      3
+    ],
+    "summary": "Optional как тип возвращаемого значения, а не поле и не параметр; map/flatMap/orElseGet и цена boxing-подобной обёртки.",
+    "prerequisites": [
+      "java-core-streams"
+    ],
+    "tags": [
+      "optional",
+      "java-core"
+    ],
+    "sections": [
+      {
+        "heading": "Определение",
+        "body": "`Optional<T>` — контейнер, который либо содержит значение, либо пуст. Он предназначен для **возвращаемого типа** методов, где отсутствие значения является нормальным результатом, а не ошибкой. Это не замена null везде и не коллекция."
+      },
+      {
+        "heading": "Зачем это нужно",
+        "body": "Явный контракт: вызывающий видит, что результата может не быть, и обязан выбрать поведение — значение по умолчанию, исключение или ветвление. Это снижает число NPE на границах API и делает намерение видимым в сигнатуре."
+      },
+      {
+        "heading": "Как это работает",
+        "body": "`map` преобразует значение, `flatMap` разворачивает вложенный Optional, `orElse` вычисляется всегда, `orElseGet` — лениво, `orElseThrow` бросает исключение. `ifPresentOrElse` покрывает обе ветки. `Optional` неизменяем и не сериализуется; как поле сущности/param он усложняет API и DI."
+      },
+      {
+        "heading": "Практический пример",
+        "body": "```java\nreturn repository.find(id)\n        .map(this::toDto)\n        .orElseThrow(() -> new NotFoundException(id));\n```\n\nЦепочка читается как контракт: если сущность есть — преобразуем, иначе бросаем доменное исключение."
+      },
+      {
+        "heading": "Типичные ошибки",
+        "body": "- Хранить Optional в полях и передавать параметрами.\n- `optional.get()` без проверки — тот же NPE, только позже.\n- `orElse(computeExpensive())` вместо `orElseGet`.\n- `Optional.of(null)` (NPE) вместо `ofNullable`.\n- Оборачивать коллекцию в Optional: пустой список уже выражает отсутствие элементов."
+      },
+      {
+        "heading": "Ограничения и компромиссы",
+        "body": "Optional — объект-обёртка, дополнительная аллокация и слой косвенности; в hot path и для примитивов (OptionalInt/OptionalLong) это заметно. Он не сериализуем и плохо ложится на JPA-поля. Для API, где отсутствие значения — исключение, проще бросить исключение сразу."
+      }
+    ],
+    "questions": [
+      {
+        "question": "Почему Optional не рекомендуется использовать как поле класса?",
+        "answer": "Поле Optional не сериализуется, усложняет маппинг (JPA/Hibernate), добавляет лишний объект и не даёт гарантий неизменяемости сущности. Для полей достаточно null-контракта или явного состояния; Optional ценен именно на границе метода, где вызывающий обязан обработать отсутствие значения.",
+        "level": 3
+      },
+      {
+        "question": "В чём разница orElse и orElseGet?",
+        "answer": "orElse принимает готовое значение, и аргумент вычисляется всегда, даже если Optional не пуст. orElseGet принимает Supplier и вызывает его только при отсутствии значения. Если значение по умолчанию дорогое (запрос в БД, создание объекта), orElseGet предпочтительнее.",
+        "level": 2
+      }
+    ],
+    "related": [
+      "java-core-streams",
+      "java-core-exceptions"
+    ],
+    "practiceProblemIds": []
+  },
+  {
+    "id": "java-core-records-sealed",
+    "title": "Records, sealed classes и pattern matching",
+    "section": "java-core",
+    "levels": [
+      2,
+      3
+    ],
+    "summary": "Компактные value-объекты, ограниченные иерархии и исчерпывающий switch — современный Java 17/21 без boilerplate.",
+    "prerequisites": [
+      "java-core-oop",
+      "java-core-immutability"
+    ],
+    "tags": [
+      "records",
+      "sealed",
+      "pattern-matching",
+      "java-21"
+    ],
+    "sections": [
+      {
+        "heading": "Определение",
+        "body": "`record` — компактный класс для неизменяемых данных: канонический конструктор, аксессоры, equals/hashCode/toString генерируются. `sealed` ограничивает, кто может наследовать тип. Pattern matching для `switch` (Java 21) позволяет разбирать sealed-иерархии исчерпывающе."
+      },
+      {
+        "heading": "Зачем это нужно",
+        "body": "Меньше boilerplate для DTO и value objects, явные алгебраические типы (Result, Event, Command) и проверяемая компилятором исчерпывающая обработка вариантов. Это снижает число `instanceof`-цепочек и забытых веток."
+      },
+      {
+        "heading": "Как это работает",
+        "body": "Record — final класс с final-полями; компактный конструктор валидирует инварианты. `sealed interface Shape permits Circle, Square` требует, чтобы наследники были final, sealed или non-sealed. `switch` по типам с `case Circle c -> ...` исчерпывающ, если покрыты все разрешённые варианты; иначе нужен `default`."
+      },
+      {
+        "heading": "Практический пример",
+        "body": "```java\nsealed interface PaymentResult permits Approved, Declined, Retry {\n    record Approved(String id) implements PaymentResult {}\n    record Declined(String reason) implements PaymentResult {}\n    record Retry(int afterSeconds) implements PaymentResult {}\n}\n\nString describe(PaymentResult result) {\n    return switch (result) {\n        case Approved a -> \"ok \" + a.id();\n        case Declined d -> \"declined: \" + d.reason();\n        case Retry r -> \"retry in \" + r.afterSeconds() + \"s\";\n    };\n}\n```"
+      },
+      {
+        "heading": "Типичные ошибки",
+        "body": "- Считать record глубоко неизменяемым: массив внутри остаётся мутабельным.\n- Использовать record для JPA-сущностей (нужен прокси-конструктор без аргументов).\n- Забыть, что record нельзя наследовать (он final).\n- Добавлять в sealed-иерархию наследника из другого пакета без разрешения.\n- Писать `default` в switch по sealed, теряя проверку исчерпываемости."
+      },
+      {
+        "heading": "Ограничения и компромиссы",
+        "body": "Record не подходит для изменяемых сущностей и классов с ленивой инициализацией. Sealed ограничивает расширение — это плюс для домена, минус для библиотек. Pattern matching по типам работает только со ссылочными типами и требует, чтобы иерархия была известна компилятору."
+      }
+    ],
+    "questions": [
+      {
+        "question": "Чем record отличается от обычного immutable-класса?",
+        "answer": "Record генерирует канонический конструктор, аксессоры, equals/hashCode/toString по всем компонентам, является final и не может наследоваться. Обычный immutable-класс даёт контроль над equals (например, по id), позволяет кэширование и дополнительные поля. Record удобен для value objects и DTO, но не для сущностей с идентичностью и прокси.",
+        "level": 3
+      },
+      {
+        "question": "Что даёт sealed в сочетании с pattern matching switch?",
+        "answer": "Sealed фиксирует набор разрешённых наследников, поэтому компилятор знает все варианты. В switch по sealed-типу он проверяет исчерпывающность: если добавлен новый вариант, код перестаёт компилироваться, пока его не обработают. Это превращает забытую ветку из runtime-бага в compile-time ошибку.",
+        "level": 3
+      }
+    ],
+    "related": [
+      "java-core-oop",
+      "java-core-immutability"
+    ],
+    "practiceProblemIds": []
+  }
+]

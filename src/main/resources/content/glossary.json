@@ -1,0 +1,237 @@
+[
+  {
+    "term": "JMM",
+    "definition": "Java Memory Model — правила видимости и переупорядочивания операций между потоками. Определяет, какие значения поток обязан увидеть без синхронизации.",
+    "topicId": "concurrency-jmm"
+  },
+  {
+    "term": "happens-before",
+    "definition": "Отношение порядка в JMM: если A happens-before B, результат A виден B. Устанавливается synchronized, volatile, join, запуском потока и финализаторами.",
+    "topicId": "concurrency-jmm"
+  },
+  {
+    "term": "volatile",
+    "definition": "Модификатор поля: гарантирует видимость записи другим потокам и запрещает часть переупорядочиваний, но не делает составные операции атомарными.",
+    "topicId": "concurrency-synchronized-volatile"
+  },
+  {
+    "term": "synchronized",
+    "definition": "Блокировка монитора: взаимное исключение плюс гарантии видимости и happens-before. Может привести к блокировке при неправильном порядке захвата.",
+    "topicId": "concurrency-synchronized-volatile"
+  },
+  {
+    "term": "CAS",
+    "definition": "Compare-And-Swap — атомарная операция «сравнить и заменить». Основа атомиков и неблокирующих структур; подвержена ABA-проблеме.",
+    "topicId": "concurrency-atomics-cas"
+  },
+  {
+    "term": "AtomicInteger",
+    "definition": "Атомарный счётчик на CAS: incrementAndGet, compareAndSet и др. Дешевле блокировки при низкой конкуренции, но под высокой конкуренцией может проигрывать.",
+    "topicId": "concurrency-atomics-cas"
+  },
+  {
+    "term": "ThreadLocal",
+    "definition": "Переменная, своя для каждого потока. Полезна для контекста запроса, но в пулах потоков требует очистки, иначе утечка и «залипание» данных.",
+    "topicId": null
+  },
+  {
+    "term": "deadlock",
+    "definition": "Взаимная блокировка: потоки держат ресурсы и ждут ресурсы друг друга. Лечится единым порядком захвата, таймаутами и обнаружением циклов.",
+    "topicId": "concurrency-deadlock"
+  },
+  {
+    "term": "livelock",
+    "definition": "Потоки активны, но бесконечно уступают друг другу и не продвигаются. Внешне похоже на зависание, но CPU может быть загружен.",
+    "topicId": "concurrency-deadlock"
+  },
+  {
+    "term": "starvation",
+    "definition": "Поток не получает ресурс из-за несправедливого планирования или постоянного проигрыша в конкуренции. Решается fairness-политиками.",
+    "topicId": "concurrency-deadlock"
+  },
+  {
+    "term": "classloader",
+    "definition": "Загрузчик классов: bootstrap, platform, application и пользовательские. Изолирует пространства имён и объясняет ClassNotFound/NoClassDefFoundError.",
+    "topicId": "jvm-classloading"
+  },
+  {
+    "term": "GC",
+    "definition": "Garbage Collector — сборщик мусора. Освобождает недостижимые объекты; разные коллекторы (G1, ZGC, Serial) меняют паузы и пропускную способность.",
+    "topicId": "jvm-gc"
+  },
+  {
+    "term": "stop-the-world",
+    "definition": "Пауза, на время которой останавливаются прикладные потоки ради сборки мусора или других VM-операций. Влияет на tail latency.",
+    "topicId": "jvm-gc"
+  },
+  {
+    "term": "heap",
+    "definition": "Область памяти для объектов. Делится на молодое и старое поколения; размер и коллектор влияют на частоту и длительность пауз.",
+    "topicId": "jvm-memory"
+  },
+  {
+    "term": "metaspace",
+    "definition": "Метаданные классов вне heap (с Java 8). Растёт при генерации классов и динамических прокси; ограничивается MaxMetaspaceSize.",
+    "topicId": "jvm-memory"
+  },
+  {
+    "term": "JIT",
+    "definition": "Just-In-Time компиляция: горячий байткод превращается в машинный код. Объясняет прогрев, деоптимизацию и расхождение бенчмарков.",
+    "topicId": "jvm-bytecode-jit"
+  },
+  {
+    "term": "bytecode",
+    "definition": "Промежуточное представление Java-класса для JVM. Проверяется верификатором и исполняется интерпретатором либо скомпилированным кодом.",
+    "topicId": "jvm-bytecode-jit"
+  },
+  {
+    "term": "MVCC",
+    "definition": "Multi-Version Concurrency Control: читатели видят согласованный снимок, не блокируя писателей. В PostgreSQL требует очистки старых версий (vacuum).",
+    "topicId": "db-isolation-mvcc"
+  },
+  {
+    "term": "isolation level",
+    "definition": "Уровень изоляции транзакций (read committed, repeatable read, serializable). Определяет допустимые аномалии: грязное чтение, фантомы, lost update.",
+    "topicId": "db-isolation-mvcc"
+  },
+  {
+    "term": "index",
+    "definition": "Структура для ускорения поиска (обычно B-tree). Ускоряет чтение, но замедляет запись и занимает место; важен порядок колонок в составном индексе.",
+    "topicId": "db-indexes"
+  },
+  {
+    "term": "B-tree",
+    "definition": "Сбалансированное дерево поиска, используемое в индексах БД. Логарифмический поиск и диапазонные сканы за счёт отсортированности.",
+    "topicId": "db-indexes"
+  },
+  {
+    "term": "transaction",
+    "definition": "Группа операций с гарантиями ACID. Завершается commit или rollback; уровень изоляции определяет видимость промежуточных состояний.",
+    "topicId": "db-transactions"
+  },
+  {
+    "term": "N+1",
+    "definition": "Антипаттерн: один запрос за списком и N запросов за связанными данными. Лечится JOIN, batch-загрузкой или предзагрузкой (fetch join).",
+    "topicId": "db-query-plans"
+  },
+  {
+    "term": "CAP",
+    "definition": "Теорема о выборе между согласованностью и доступностью при сетевом разделении. На практике выбирают модель и компромисс для каждого сценария.",
+    "topicId": "dist-cap"
+  },
+  {
+    "term": "quorum",
+    "definition": "Правило большинства при голосовании реплик: например, R + W > N. Позволяет балансировать согласованность и задержку.",
+    "topicId": "dist-consensus"
+  },
+  {
+    "term": "consensus",
+    "definition": "Согласование значения между узлами при отказах (Raft, Paxos). Нужен для лидер-элекшн и репликации конфигурации.",
+    "topicId": "dist-consensus"
+  },
+  {
+    "term": "replication",
+    "definition": "Копирование данных на несколько узлов для отказоустойчивости и чтения. Синхронная даёт свежесть ценой задержки, асинхронная — риск потери.",
+    "topicId": "dist-replication-sharding"
+  },
+  {
+    "term": "sharding",
+    "definition": "Горизонтальное разбиение данных по ключу. Требует выбора ключа, ребалансировки и маршрутизации запросов.",
+    "topicId": "dist-replication-sharding"
+  },
+  {
+    "term": "consistent hashing",
+    "definition": "Хеширование на кольце: при изменении числа узлов переезжает малая доля ключей. Используется в кэшах и шардировании.",
+    "topicId": "dist-replication-sharding"
+  },
+  {
+    "term": "idempotency",
+    "definition": "Свойство операции: повтор не меняет результат сверх первого применения. Ключ идемпотентности защищает от дублей при ретраях.",
+    "topicId": "dist-resilience"
+  },
+  {
+    "term": "outbox",
+    "definition": "Паттерн надёжной публикации: событие пишется в таблицу outbox в той же транзакции, затем пересылается брокеру отдельным процессом.",
+    "topicId": "messaging-outbox"
+  },
+  {
+    "term": "saga",
+    "definition": "Распределённая транзакция через последовательность локальных шагов с компенсациями. Не даёт атомарности, но даёт управляемый откат.",
+    "topicId": "dist-resilience"
+  },
+  {
+    "term": "circuit breaker",
+    "definition": "Предохранитель: после серии ошибок вызовы быстро отклоняются, давая зависимости восстановиться. Состояния: closed, open, half-open.",
+    "topicId": "dist-resilience"
+  },
+  {
+    "term": "backpressure",
+    "definition": "Механизм, при котором потребитель сигнализирует о перегрузке и замедляет производителя. Без него очередь растёт и падает latency.",
+    "topicId": "dist-resilience"
+  },
+  {
+    "term": "DLQ",
+    "definition": "Dead Letter Queue — очередь для сообщений, которые не удалось обработать. Позволяет разобрать их отдельно и не блокировать поток.",
+    "topicId": "messaging-kafka"
+  },
+  {
+    "term": "consumer group",
+    "definition": "Группа потребителей Kafka, делящих партиции топика. Каждая партиция читается одним участником группы; при сбое происходит rebalance.",
+    "topicId": "messaging-kafka"
+  },
+  {
+    "term": "offset",
+    "definition": "Позиция потребителя в партиции Kafka. Commit offset фиксирует, до какого места сообщения считаются обработанными.",
+    "topicId": "messaging-kafka"
+  },
+  {
+    "term": "partition",
+    "definition": "Упорядоченная часть топика Kafka. Партиции дают параллелизм, но порядок гарантирован только внутри одной партиции.",
+    "topicId": "messaging-kafka"
+  },
+  {
+    "term": "readiness probe",
+    "definition": "Проверка готовности принимать трафик. При провале Pod исключается из Service, но не перезапускается.",
+    "topicId": "k8s-probes"
+  },
+  {
+    "term": "liveness probe",
+    "definition": "Проверка живости: при провале kubelet перезапускает контейнер. Неудачная настройка вызывает циклы рестартов.",
+    "topicId": "k8s-probes"
+  },
+  {
+    "term": "OOMKilled",
+    "definition": "Статус контейнера, убитого из-за превышения memory limit. Причина — утечка или слишком маленький limit; смотрите usage и heap-настройки.",
+    "topicId": "k8s-resources"
+  },
+  {
+    "term": "cache stampede",
+    "definition": "Лавина запросов к БД после инвалидации популярного ключа. Смягчается блокировками, probabilistic early expiration и single-flight.",
+    "topicId": "sd-caching"
+  },
+  {
+    "term": "TTL",
+    "definition": "Time To Live — время жизни записи. Управляет свежестью кэша и автоматическим удалением данных.",
+    "topicId": "sd-caching"
+  },
+  {
+    "term": "big-O",
+    "definition": "Асимптотическая оценка роста времени или памяти. Описывает поведение при больших n, скрывая константы и кэш-эффекты.",
+    "topicId": "algo-complexity"
+  },
+  {
+    "term": "amortized",
+    "definition": "Амортизированная стоимость: редкие дорогие операции усредняются по последовательности. Пример — расширение ArrayList.",
+    "topicId": "algo-complexity"
+  },
+  {
+    "term": "rate limiting",
+    "definition": "Ограничение темпа запросов (token bucket, leaky bucket, sliding window). Защищает зависимости и распределяет квоты.",
+    "topicId": "dist-resilience"
+  },
+  {
+    "term": "token bucket",
+    "definition": "Алгоритм rate limiting: ведро токенов пополняется с заданной скоростью, запрос забирает токены. Допускает burst до ёмкости.",
+    "topicId": "dist-resilience"
+  }
+]

@@ -1,0 +1,346 @@
+[
+  {
+    "id": "k8s-workloads",
+    "title": "Workloads: Pods, Deployments, StatefulSets и DaemonSets",
+    "section": "kubernetes",
+    "levels": [
+      4,
+      5
+    ],
+    "summary": "Pods, Deployments, ReplicaSets, StatefulSets, DaemonSets и rolling updates: что выбрать и какие гарантии даёт контроллер.",
+    "prerequisites": [],
+    "tags": [
+      "kubernetes",
+      "deployment",
+      "statefulset",
+      "daemonset",
+      "rolling-update"
+    ],
+    "sections": [
+      {
+        "heading": "Определение",
+        "body": "Pod — минимальная единица планирования: один или несколько контейнеров с общими network namespace и volumes. Pod эфемерен; его перезапуск создаёт новый экземпляр, поэтому состояние хранят вне контейнера.\n\nWorkload-контроллер управляет подами декларативно. **Deployment** создаёт ReplicaSet и выполняет rolling update; **ReplicaSet** поддерживает заданное число реплик; **StatefulSet** даёт стабильные имена, сетевые идентификаторы и диски; **DaemonSet** запускает под на каждой подходящей ноде; **Job** и **CronJob** выполняют конечные задачи. В Kubernetes 1.29 API этих контроллеров стабильны: `apps/v1` и `batch/v1`."
+      },
+      {
+        "heading": "Зачем это нужно",
+        "body": "Контроллеры заменяют ручное управление процессами: reconciliation loop сравнивает желаемое состояние с фактическим и создаёт/удаляет поды. Это даёт self-healing, декларативные обновления и откат. Выбор контроллера определяет, что произойдёт при отказе ноды, обновлении образа и масштабировании.\n\nРазница принципиальна. Deployment предполагает, что реплики взаимозаменяемы и не хранят локальное состояние. StatefulSet нужен, когда важны идентичность, порядок и собственный диск. DaemonSet — когда процесс обязан работать на каждой ноде: сбор логов, CNI, node-exporter. Ошибка выбора проявляется не сразу, а при первом масштабировании или восстановлении."
+      },
+      {
+        "heading": "Как это работает",
+        "body": "Deployment хранит ревизии и создаёт новый ReplicaSet, постепенно перенося поды. `maxSurge` и `maxUnavailable` задают темп, `minReadySeconds` требует устойчивой готовности, `progressDeadlineSeconds` ограничивает rollout.\n\nStatefulSet даёт ordinal-имена (`db-0`), стабильный DNS через headless Service и отдельный PVC из `volumeClaimTemplates`. По умолчанию поды создаются и удаляются по порядку; `podManagementPolicy: Parallel` это ослабляет. StatefulSet **не реплицирует данные**: приложение само строит репликацию и выбирает лидера.\n\nDaemonSet создаёт под на каждой ноде с учётом taints/tolerations и добавляет tolerations для стандартных taints. Rolling update опирается на readiness. При завершении под получает SIGTERM, затем `terminationGracePeriodSeconds`, endpoint удаляется параллельно — нужен graceful shutdown."
+      },
+      {
+        "heading": "Практический пример",
+        "body": "Deployment с нулевым снижением доступности и без CPU-лимита, который часто вызывает throttling:\n\n```yaml\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: orders-api\nspec:\n  replicas: 3\n  revisionHistoryLimit: 5\n  progressDeadlineSeconds: 300\n  strategy:\n    type: RollingUpdate\n    rollingUpdate: {maxSurge: 1, maxUnavailable: 0}\n  selector:\n    matchLabels: {app: orders-api}\n  template:\n    metadata:\n      labels: {app: orders-api}\n    spec:\n      terminationGracePeriodSeconds: 30\n      containers:\n        - name: api\n          image: registry.example/orders-api:1.42.0\n          ports: [{containerPort: 8080}]\n          readinessProbe:\n            httpGet: {path: /ready, port: 8080}\n          resources:\n            requests: {cpu: 250m, memory: 512Mi}\n            limits: {memory: 768Mi}\n```\n\n`maxUnavailable: 0` требует свободной ёмкости для дополнительного пода; без запаса rollout зависнет. Readiness probe должна проверять способность принимать трафик, а не просто живость процесса."
+      },
+      {
+        "heading": "Типичные ошибки",
+        "body": "- Запускать StatefulSet для stateless-сервиса и получать лишнюю сложность с порядком и PVC.\n- Ждать от StatefulSet репликации данных: он гарантирует идентичность, но не консенсус и не failover.\n- Использовать Deployment для БД с локальным диском и терять данные при пересоздании пода.\n- Менять `spec.selector` у существующего Deployment — поле неизменяемо.\n- Ставить `maxUnavailable: 0` без запаса capacity: rollout не сможет создать новый под.\n- Игнорировать graceful shutdown: входящие запросы обрываются до удаления endpoint.\n- Использовать тег `latest` и не иметь возможности воспроизвести ревизию.\n- Забывать, что DaemonSet не подходит для обычного API-сервиса с балансировкой."
+      },
+      {
+        "heading": "Ограничения и компромиссы",
+        "body": "Deployment прост, но не даёт стабильной идентичности и упорядоченных операций. StatefulSet даёт идентичность, но медленнее обновляется, требует ручного управления кворумом и сложнее в восстановлении. DaemonSet удобен для node-level агентов, но не масштабируется независимо от числа нод.\n\nКонтроллеры не отменяют законы распределённых систем: Pod может быть удалён в любой момент, нода — потеряна, а сеть — разделена. Для stateful-нагрузок нужны backup/restore, проверка failover и понимание, что PVC в зоне A не поможет поду в зоне B. Rolling update — компромисс между скоростью и риском; `maxSurge` требует ресурсов, `maxUnavailable` снижает ёмкость. PDB защищает от добровольных вытеснений, но не от самого rollout."
+      }
+    ],
+    "questions": [
+      {
+        "question": "Почему Deployment обычно не подходит для базы данных, а StatefulSet не решает проблему репликации?",
+        "answer": "Deployment считает поды взаимозаменяемыми: у них случайные имена, общий Service и нет стабильной привязки диска к реплике. При пересоздании под может получить другой PVC или потерять локальные данные. StatefulSet даёт стабильное имя, DNS и собственный PVC, но не реализует репликацию, выбор лидера и восстановление. Приложение или оператор должны сами управлять кворумом, failover и backup. Поэтому для PostgreSQL в Kubernetes обычно используют оператор, а StatefulSet — лишь строительный блок, а не гарантия сохранности данных.",
+        "level": 5
+      },
+      {
+        "question": "Как readiness и PDB влияют на rolling update Deployment?",
+        "answer": "Readiness управляет попаданием пода в endpoints: пока новый под не готов, Service не отправляет на него трафик, а Deployment не считает его доступным и не продолжает обновление слишком быстро. PDB ограничивает число одновременно вытесняемых подов, но применяется к eviction API (например, `kubectl drain`), а не к удалению подов самим Deployment. Поэтому PDB не защищает от неудачного rollout; для него важны `maxUnavailable`, `maxSurge`, `minReadySeconds` и запас capacity. Проверять нужно оба механизма отдельно.",
+        "level": 5
+      },
+      {
+        "question": "Когда выбрать DaemonSet вместо Deployment?",
+        "answer": "DaemonSet выбирают, когда процесс должен работать на каждой ноде и его количество должно следовать за размером кластера: CNI, kube-proxy, сбор логов, node-exporter, агент безопасности. Deployment подходит для реплицируемого сервиса, где поды взаимозаменяемы и балансируются через Service. DaemonSet не масштабируется по нагрузке и не подходит для API с HPA; его обновление также проходит по нодам и может требовать tolerations для control-plane и специализированных taints.",
+        "level": 4
+      }
+    ],
+    "related": [
+      "k8s-resources",
+      "k8s-probes"
+    ],
+    "practiceProblemIds": []
+  },
+  {
+    "id": "k8s-networking",
+    "title": "Сеть Kubernetes: Services, Ingress, DNS и NetworkPolicy",
+    "section": "kubernetes",
+    "levels": [
+      4,
+      5
+    ],
+    "summary": "Services, Ingress, DNS, NetworkPolicy и service discovery: как трафик находит поды и где ломается изоляция.",
+    "prerequisites": [
+      "k8s-workloads"
+    ],
+    "tags": [
+      "kubernetes",
+      "networking",
+      "service",
+      "ingress",
+      "networkpolicy",
+      "dns"
+    ],
+    "sections": [
+      {
+        "heading": "Определение",
+        "body": "Каждый Pod получает IP в сети кластера через CNI. Pod IP эфемерен, поэтому клиенты обращаются к **Service** — стабильному виртуальному адресу и DNS-имени. `ClusterIP` доступен внутри кластера, `NodePort` открывает порт на каждой ноде, `LoadBalancer` запрашивает внешний балансировщик, `ExternalName` возвращает CNAME. Headless Service (`clusterIP: None`) публикует IP подов напрямую.\n\n**Ingress** — L7-маршрутизация HTTP/HTTPS через контроллер, **Gateway API** — его более выразительный преемник в виде отдельных CRD. **NetworkPolicy** описывает разрешённые потоки между подами и namespace. **CoreDNS** обеспечивает service discovery, а CNI и kube-proxy/eBPF реализуют передачу пакетов."
+      },
+      {
+        "heading": "Зачем это нужно",
+        "body": "Поды постоянно пересоздаются, и их IP нельзя зашивать в конфигурацию. Service и DNS дают стабильную точку входа и простую балансировку. Ingress отделяет внешний маршрут, TLS и host/path-правила от приложения. NetworkPolicy ограничивает blast radius: по умолчанию весь трафик между подами разрешён, что опасно для многотенантного кластера.\n\nПонимание модели нужно для диагностики: «сервис не отвечает» может означать несовпадение selector, пустой EndpointSlice, неверный targetPort, NetworkPolicy, блокирующую DNS, или приложение, слушающее только localhost. Разбор идёт по слоям, а не заменой пода."
+      },
+      {
+        "heading": "Как это работает",
+        "body": "Service выбирает поды по labels и публикует EndpointSlice. kube-proxy (iptables/IPVS) или eBPF программирует балансировку на виртуальный IP. `targetPort` — порт контейнера, `port` — Service. Headless Service возвращает DNS-адреса подов.\n\nCoreDNS отвечает на `<service>.<namespace>.svc.cluster.local`; короткие имена работают через search domains. Ingress-контроллер маршрутизирует по host/path, `pathType` задаёт семантику; TLS завершается на контроллере.\n\nNetworkPolicy выбирает поды и складывается из разрешений: политики аддитивны, явного `deny` нет. При default-deny нужно разрешить ingress, egress и DNS, иначе приложение не резолвит имена. Применение зависит от CNI; API не гарантирует enforcement. `hostNetwork` и трафик с ноды могут обходить правила."
+      },
+      {
+        "heading": "Практический пример",
+        "body": "Service и минимальная сетевая политика для API:\n\n```yaml\napiVersion: v1\nkind: Service\nmetadata: {name: orders-api}\nspec:\n  selector: {app: orders-api}\n  ports: [{name: http, port: 80, targetPort: 8080}]\n---\napiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata: {name: orders-api}\nspec:\n  podSelector:\n    matchLabels: {app: orders-api}\n  policyTypes: [Ingress, Egress]\n  ingress:\n    - from:\n        - podSelector: {matchLabels: {app: frontend}}\n      ports: [{protocol: TCP, port: 8080}]\n  egress:\n    - to:\n        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}\n      ports: [{protocol: UDP, port: 53}, {protocol: TCP, port: 53}]\n```\n\nПолитика разрешает входящие только от frontend и DNS-egress. Для БД и внешних API нужно добавить соответствующие egress-правила, иначе приложение сломается. Метка `kubernetes.io/metadata.name` автоматически ставится namespace в актуальных версиях, включая 1.29."
+      },
+      {
+        "heading": "Типичные ошибки",
+        "body": "- Несовпадение selector Service и labels подов: EndpointSlice пуст, трафик никуда не идёт.\n- Путать `port` и `targetPort`, особенно при именованных портах контейнера.\n- Считать, что NetworkPolicy включена по умолчанию: без CNI-поддержки она не действует.\n- Включить default-deny, но забыть разрешить DNS и служебные зависимости.\n- Ждать, что ClusterIP будет доступен снаружи кластера.\n- Игнорировать `externalTrafficPolicy` и терять client IP либо получать лишний hop.\n- Держать Ingress без TLS и с `pathType: ImplementationSpecific`, поведение которого зависит от контроллера.\n- Считать NetworkPolicy шифрованием: это фильтрация, а не mTLS."
+      },
+      {
+        "heading": "Ограничения и компромиссы",
+        "body": "Service балансирует на L4 и не умеет retry, circuit breaking и content-based routing — это задачи Ingress/Gateway или service mesh. kube-proxy в iptables масштабируется хуже при десятках тысяч сервисов; IPVS и eBPF имеют свои ограничения и операционную цену. NodePort и LoadBalancer зависят от облака; `externalTrafficPolicy: Local` сохраняет source IP, но может терять трафик при отсутствии локального endpoint.\n\nNetworkPolicy — статичная фильтрация по labels и портам, без L7 и аутентификации. Для zero trust нужны mTLS, авторизация и аудит. Ingress-контроллер — общая точка отказа, его TLS-сертификаты и лимиты нужно обслуживать. DNS — критическая зависимость: его отказ выглядит как отказ всех сервисов, поэтому кэширование и мониторинг CoreDNS обязательны."
+      }
+    ],
+    "questions": [
+      {
+        "question": "Чем headless Service отличается от ClusterIP и когда он нужен?",
+        "answer": "ClusterIP даёт виртуальный адрес, за которым балансировщик скрывает отдельные поды. Headless Service не имеет виртуального IP: DNS возвращает адреса всех готовых подов, и клиент сам выбирает, к кому идти. Это нужно StatefulSet для стабильных сетевых идентичностей, кластерам с собственной репликацией, где клиент должен знать конкретные узлы, и системам, которые сами управляют балансировкой. Минус — ответственность за выбор пода и обработку отказов переходит к клиенту или приложению.",
+        "level": 4
+      },
+      {
+        "question": "Почему NetworkPolicy может не работать, хотя манифест применён?",
+        "answer": "NetworkPolicy — декларация намерения, а реализация зависит от CNI. Если плагин не поддерживает политики или не включает их, API примет объект, но трафик не будет фильтроваться. Другие причины: неверный `podSelector`, политика выбрала не те поды, забыт DNS-egress при default-deny, трафик идёт через hostNetwork или с ноды и обходит правила, а также асимметричный путь через внешний балансировщик. Нужно проверить CNI, селекторы, направления Ingress/Egress и тестовым подом из нужного namespace убедиться в фактическом поведении.",
+        "level": 5
+      },
+      {
+        "question": "Что выбрать для внешнего HTTP-трафика: Service типа LoadBalancer или Ingress?",
+        "answer": "Service типа LoadBalancer выделяет внешний L4-балансировщик на каждый сервис и подходит для TCP/UDP или простого случая. Ingress работает на L7, позволяет маршрутизировать по host и path, централизованно завершать TLS и применять общие политики, но требует установленного контроллера и обычно одного внешнего LoadBalancer на него. Для HTTP-платформы с несколькими сервисами Ingress или Gateway API экономнее и управляемее; для не-HTTP протоколов или изоляции по L4 чаще нужен отдельный LoadBalancer.",
+        "level": 4
+      }
+    ],
+    "related": [
+      "k8s-probes",
+      "k8s-resources",
+      "arch-security"
+    ],
+    "practiceProblemIds": []
+  },
+  {
+    "id": "k8s-resources",
+    "title": "Ресурсы, QoS, HPA и PDB: requests, limits и цена перегрузки",
+    "section": "kubernetes",
+    "levels": [
+      4,
+      5
+    ],
+    "summary": "Requests/limits, QoS, CPU throttling, OOMKilled, HPA и PDB: как Kubernetes распределяет ресурсы и защищает от деградации.",
+    "prerequisites": [
+      "k8s-workloads"
+    ],
+    "tags": [
+      "kubernetes",
+      "resources",
+      "qos",
+      "hpa",
+      "pdb",
+      "oomkilled"
+    ],
+    "sections": [
+      {
+        "heading": "Определение",
+        "body": "**Requests** — гарантированный минимум, который scheduler учитывает при размещении пода. **Limits** — верхняя граница, которую enforcing-механизмы применяют во время работы. Для CPU request влияет на долю процессора при конкуренции, а limit включает CFS-квоту и throttling. Для памяти limit — жёсткая граница: превышение приводит к OOMKill контейнера, обычно с кодом 137.\n\nQoS-класс назначается автоматически. **Guaranteed**: у каждого контейнера requests равны limits для CPU и памяти. **Burstable**: хотя бы один request/limit задан, но условие Guaranteed не выполнено. **BestEffort**: ни requests, ни limits не заданы. QoS влияет на порядок вытеснения при давлении на ноду."
+      },
+      {
+        "heading": "Зачем это нужно",
+        "body": "Без requests scheduler считает под ничего не требующим и может переполнить ноду; без limits шумный сосед способен съесть CPU и память. Но и жёсткие limits не бесплатны: CPU-лимит вызывает throttling даже при свободных ядрах, а memory limit ниже реального потребления процесса даёт OOMKilled.\n\nHPA автоматически меняет число реплик по метрике, PDB ограничивает добровольные вытеснения. Вместе они позволяют переживать пики и обслуживание нод, но только при корректных requests: HPA по CPU считает утилизацию относительно request, а планировщик без requests не может гарантировать ёмкость."
+      },
+      {
+        "heading": "Как это работает",
+        "body": "Scheduler ищет ноду, где сумма requests помещается в allocatable. CPU — сжимаемый ресурс: при limit ядро не убивает процесс, а тормозит через CFS quota; это видно по `nr_throttled` и росту latency. Память несжимаема: превышение limit даёт OOMKilled, а при давлении kubelet вытесняет поды, начиная с BestEffort и Burstable сверх requests.\n\nHPA `autoscaling/v2` считает `ceil(currentReplicas * currentMetric / desiredMetric)` с допуском около 10%. CPU-утилизация считается от requests; без requests метрика непригодна. `behavior` задаёт stabilizationWindowSeconds и политики scaleUp/scaleDown. HPA не масштабирует DaemonSet.\n\nPDB `policy/v1` задаёт `minAvailable` или `maxUnavailable`. Он ограничивает eviction API: drain и autoscaler учитывают бюджет, удаление Deployment — нет. PDB не заменяет запас ёмкости и не защищает от отказа ноды."
+      },
+      {
+        "heading": "Практический пример",
+        "body": "HPA по CPU и PDB на три реплики:\n\n```yaml\napiVersion: autoscaling/v2\nkind: HorizontalPodAutoscaler\nmetadata: {name: orders-api}\nspec:\n  scaleTargetRef: {apiVersion: apps/v1, kind: Deployment, name: orders-api}\n  minReplicas: 3\n  maxReplicas: 12\n  metrics:\n    - type: Resource\n      resource:\n        name: cpu\n        target: {type: Utilization, averageUtilization: 65}\n  behavior:\n    scaleDown: {stabilizationWindowSeconds: 300}\n---\napiVersion: policy/v1\nkind: PodDisruptionBudget\nmetadata: {name: orders-api}\nspec:\n  minAvailable: 2\n  selector:\n    matchLabels: {app: orders-api}\n```\n\nПри трёх репликах и `minAvailable: 2` drain может вытеснить только один под одновременно. HPA не учитывает PDB при scale down: уменьшение replicas может нарушить бюджет, если minAvailable больше нового числа. Для JVM задавайте memory limit с запасом на heap, metaspace, code cache, стеки и direct buffers; `-XX:MaxRAMPercentage` не покрывает всё."
+      },
+      {
+        "heading": "Типичные ошибки",
+        "body": "- Не задавать requests и получать BestEffort-поды, которые первыми вытесняются.\n- Ставить memory limit равным heap JVM, забывая metaspace и off-heap.\n- Жёстко ограничивать CPU и лечить throttling увеличением реплик.\n- Настраивать HPA по CPU, когда узкое место — БД или внешний API.\n- Забывать metrics-server и видеть `unknown` в статусе HPA.\n- Ставить `minAvailable` равным числу реплик: drain навсегда блокируется.\n- Ждать, что PDB защитит rolling update или отказ ноды.\n- Смешивать Guaranteed с отсутствием CPU limit: Guaranteed требует равенства requests и limits."
+      },
+      {
+        "heading": "Ограничения и компромиссы",
+        "body": "Requests резервируют ёмкость и повышают стоимость; слишком большие значения ведут к недопользованию, слишком маленькие — к перегрузке и вытеснению. CPU limit защищает соседей, но режет latency; часто разумнее задать request и не ставить limit, полагаясь на capacity planning. Memory limit обязателен для предсказуемости, но требует измерения реального RSS и запаса.\n\nHPA реактивен: он видит метрику с задержкой и не спасёт от мгновенного всплеска; нужны headroom, queue-based метрики и прогноз. PDB ограничивает только добровольные disruptions и может заблокировать обслуживание, если бюджет недостижим. QoS — не замена изоляции: для строгой изоляции нужны отдельные пулы нод, taints/tolerations и ResourceQuota."
+      }
+    ],
+    "questions": [
+      {
+        "question": "Почему CPU limit может ухудшить latency, даже когда на ноде есть свободные ядра?",
+        "answer": "CPU limit реализуется через CFS quota: контейнеру разрешено потребить не больше квоты за период, после чего он ждёт следующего периода, даже если ядра простаивают. Это вызывает throttling и всплески задержки. Request при этом лишь резервирует минимальную долю и не запрещает использовать больше при свободном CPU. Поэтому для latency-чувствительных сервисов часто задают request и не ставят CPU limit, а изоляцию обеспечивают отдельными нодами или квотами namespace; решение проверяют по метрикам `container_cpu_cfs_throttled_seconds_total`.",
+        "level": 5
+      },
+      {
+        "question": "Как HPA выбирает число реплик и почему масштабирование может не сработать?",
+        "answer": "HPA сравнивает текущее значение метрики с целевым и вычисляет `ceil(currentReplicas * current / desired)`, применяя допуск и поведение scaleUp/scaleDown. Для CPU current — средняя утилизация относительно requests. HPA не сработает, если не установлен metrics-server, у контейнеров нет CPU requests, метрика нестабильна или target недостижим из-за лимита maxReplicas. Он также не поможет, если узкое место — БД или очередь: увеличение подов добавит нагрузку на зависимость. Нужно выбирать метрику, отражающую bottleneck, и проверять HPA нагрузочным тестом.",
+        "level": 5
+      },
+      {
+        "question": "Зачем нужен PDB, если Deployment и так поддерживает replicas?",
+        "answer": "Deployment поддерживает число реплик, но не ограничивает одновременное вытеснение подов при обслуживании нод. PDB задаёт бюджет добровольных disruptions: например, minAvailable 2 из 3 не даёт drain удалить больше одного пода за раз. Это защищает доступность при обновлении кластера и работе autoscaler. PDB не действует на обычное удаление подов Deployment, отказ ноды или принудительное удаление, и не помогает, если приложение не готово к потере одного экземпляра. Поэтому PDB сочетают с запасом ёмкости и проверкой graceful shutdown.",
+        "level": 4
+      }
+    ],
+    "related": [
+      "k8s-probes",
+      "k8s-sre",
+      "dist-resilience"
+    ],
+    "practiceProblemIds": []
+  },
+  {
+    "id": "k8s-probes",
+    "title": "Probes: liveness, readiness и startup без антипаттернов",
+    "section": "kubernetes",
+    "levels": [
+      3,
+      4
+    ],
+    "summary": "Liveness, readiness и startup probes: корректные пороги, типичные антипаттерны и цена неправильной проверки.",
+    "prerequisites": [
+      "k8s-workloads"
+    ],
+    "tags": [
+      "kubernetes",
+      "probes",
+      "liveness",
+      "readiness",
+      "startup"
+    ],
+    "sections": [
+      {
+        "heading": "Определение",
+        "body": "Probe — периодическая проверка контейнера, результат которой влияет на его жизненный цикл. **Liveness** отвечает на вопрос «жив ли процесс, или его нужно перезапустить». **Readiness** — «готов ли под принимать трафик»; при провале под исключается из endpoints Service. **Startup** — «завершился ли медленный старт»; пока она не успешна, liveness и readiness не выполняются, а после исчерпания порога контейнер убивается.\n\nМеханизмы: `httpGet`, `tcpSocket`, `exec` и `grpc` (поддерживается в Kubernetes 1.29). Параметры — `initialDelaySeconds`, `periodSeconds`, `timeoutSeconds`, `failureThreshold`, `successThreshold`. Для liveness и startup `successThreshold` должен быть равен 1."
+      },
+      {
+        "heading": "Зачем это нужно",
+        "body": "Probes позволяют автоматически перезапускать зависшие процессы и выводить из балансировки поды, которые не готовы. Без readiness rollout может отправить трафик в ещё не прогретый JVM-сервис; без liveness deadlock процесса останется незамеченным; без startup медленный старт будет убит слишком агрессивной liveness.\n\nНо probes — грубый инструмент. Liveness не лечит ошибку конфигурации и не должна зависеть от БД: иначе падение базы вызовет лавину перезапусков. Readiness, наоборот, может учитывать критичные зависимости, но нужно понимать, что при общей недоступности зависимость исчезнет и весь сервис выйдет из балансировки. Проверка должна быть дешёвой и отражать нужную способность."
+      },
+      {
+        "heading": "Как это работает",
+        "body": "Kubelet запускает probe с интервалом `periodSeconds` и ждёт не дольше `timeoutSeconds`. После `failureThreshold` неудач liveness перезапускает контейнер, readiness исключает под из endpoints. `initialDelaySeconds` задаёт паузу, но для медленного старта лучше startup probe: она ограничивает время `failureThreshold * periodSeconds`.\n\nHTTP-проверка успешна при коде 200–399. TCP проверяет только соединение, exec запускает процесс и дороже. Readiness должна отвечать быстро и локально, а не делать тяжёлый запрос в БД.\n\nПри завершении пода readiness должна стать неуспешной, чтобы endpoint успел удалиться. Полезны `preStop` и `terminationGracePeriodSeconds`; endpoint удаляется параллельно с SIGTERM, поэтому приложение обязано завершать текущие запросы."
+      },
+      {
+        "heading": "Практический пример",
+        "body": "Типичная конфигурация для Java-сервиса с минутным стартом:\n\n```yaml\nstartupProbe:\n  httpGet: {path: /healthz, port: http}\n  periodSeconds: 2\n  failureThreshold: 30\nlivenessProbe:\n  httpGet: {path: /healthz, port: http}\n  periodSeconds: 10\n  timeoutSeconds: 1\n  failureThreshold: 3\nreadinessProbe:\n  httpGet: {path: /ready, port: http}\n  periodSeconds: 5\n  timeoutSeconds: 1\n  failureThreshold: 2\n```\n\nStartup ждёт до 60 секунд, после чего liveness проверяет процесс каждые 10 секунд и убивает после 30 секунд устойчивых неудач. Readiness реагирует быстрее — через 10 секунд. `/healthz` должен проверять только живость event loop и отсутствие deadlock, `/ready` — готовность принимать трафик: применённые миграции, прогретый кэш, открытый порт. Не стоит ходить из liveness в БД."
+      },
+      {
+        "heading": "Типичные ошибки",
+        "body": "- Liveness проверяет БД или внешний API: их сбой запускает restart storm.\n- Слишком агрессивные пороги: контейнер перезапускается при кратком GC или всплеске latency.\n- Readiness требует все опциональные зависимости и навсегда выводит под из rotation.\n- Нет startup probe для медленного JVM, и liveness убивает сервис до старта.\n- `initialDelaySeconds` вместо startup probe: время старта меняется, пауза — нет.\n- HTTP-probe использует тяжёлый endpoint или проверяет только код без бизнес-смысла.\n- `successThreshold > 1` для liveness (недопустимо).\n- Нет graceful shutdown: readiness падает, но текущие соединения обрываются."
+      },
+      {
+        "heading": "Ограничения и компромиссы",
+        "body": "Probes проверяют контейнер с ноды, а не реальный пользовательский путь через Ingress и балансировщик; они не заменяют синтетический мониторинг. HTTP-проверка не гарантирует, что приложение обслуживает запросы корректно, а TCP — что оно вообще готово. Частые проверки создают нагрузку и логи; редкие увеличивают время обнаружения.\n\nLiveness — средство восстановления от зависания, но не от ошибок конфигурации. Readiness помогает при rollout и перегрузке, но при общей зависимости может убрать все поды. Startup усложняет тайминги, но лучше отражает переменную длительность старта. Пороги подбирают по метрикам — время старта, p99 обработки probe, частота рестартов, — а не «на глаз»."
+      }
+    ],
+    "questions": [
+      {
+        "question": "Чем liveness отличается от readiness и почему нельзя использовать одну проверку для обеих задач?",
+        "answer": "Liveness отвечает за перезапуск зависшего процесса, readiness — за допуск трафика. Если использовать для liveness проверку зависимости, падение БД вызовет перезапуск всех подов, хотя приложение исправно. Если использовать для readiness только факт живости процесса, в балансировку попадёт под, который ещё не прогрелся или не может обслуживать запросы. Разные задачи требуют разных проверок и порогов: liveness должна быть локальной и редкой, readiness — быстрой и отражающей готовность принимать трафик, startup — покрывать худшее время старта.",
+        "level": 4
+      },
+      {
+        "question": "Зачем нужна startup probe, если есть initialDelaySeconds?",
+        "answer": "`initialDelaySeconds` задаёт фиксированную паузу, которая не адаптируется к реальному времени старта. Если сервис стартует дольше, liveness начнёт проверять его во время инициализации и перезапустит; если быстрее — мы зря ждём. Startup probe периодически проверяет приложение и отключает liveness/readiness до первого успеха, а её `failureThreshold * periodSeconds` задаёт бюджет на худший старт. Это безопаснее для JVM и приложений с миграциями, особенно когда время старта зависит от данных и окружения.",
+        "level": 3
+      },
+      {
+        "question": "Как связаны readiness и graceful shutdown при rolling update?",
+        "answer": "При удалении пода kubelet параллельно инициирует остановку контейнера и удаление endpoint. Если приложение не переводит readiness в false и не ждёт дренажа, часть запросов может уйти в завершающийся под и получить обрыв. Практика: readiness проверяет флаг shutdown, `preStop` даёт паузу на распространение изменения endpoints, приложение перестаёт принимать новое и завершает текущее в пределах `terminationGracePeriodSeconds`. Важно, чтобы этот период был больше времени дренажа и обработки запросов, иначе SIGKILL оборвёт работу.",
+        "level": 4
+      }
+    ],
+    "related": [
+      "k8s-resources",
+      "k8s-sre",
+      "k8s-networking"
+    ],
+    "practiceProblemIds": []
+  },
+  {
+    "id": "k8s-sre",
+    "title": "SRE в Kubernetes: SLI, SLO, error budget и инциденты",
+    "section": "kubernetes",
+    "levels": [
+      4,
+      5
+    ],
+    "summary": "SLI/SLO/SLA, error budgets, capacity planning, observability и incident response для сервисов в Kubernetes.",
+    "prerequisites": [
+      "k8s-resources"
+    ],
+    "tags": [
+      "kubernetes",
+      "sre",
+      "slo",
+      "observability",
+      "incident-response"
+    ],
+    "sections": [
+      {
+        "heading": "Определение",
+        "body": "**SLI** — измеряемый показатель качества: доля успешных запросов, latency p99, доля подов, готовых принимать трафик. **SLO** — целевое значение SLI на окне, например 99.9% успешных запросов за 28 дней. **SLA** — юридическое или коммерческое соглашение с последствиями; SLO обычно строже SLA. **Error budget** — допустимая доля ошибок: при SLO 99.9% бюджет равен 0.1%, примерно 43 минутам недоступности за 30 дней.\n\nВ Kubernetes SLI могут описывать как пользовательский путь, так и платформенные сигналы: latency API-сервера, время планирования пода, готовность узлов, fsync etcd. Важно разделять SLI продукта и SLI платформы, иначе деградация кластера и деградация сервиса смешиваются в одну метрику."
+      },
+      {
+        "heading": "Зачем это нужно",
+        "body": "SLO превращает «работает нормально» в измеримый компромисс между надёжностью, скоростью релизов и стоимостью. Error budget даёт команде право на риск: пока бюджет не исчерпан, можно выпускать изменения; после исчерпания — заморозить релизы и заняться надёжностью. Это лучше, чем бесконечный рост реплик и ручные проверки.\n\nВ Kubernetes особенно легко переоценить надёжность: поды перезапускаются, HPA реагирует с задержкой, а обновление узлов может уронить ёмкость. SRE-подход связывает технические метрики с пользовательскими последствиями и задаёт приоритеты в инциденте."
+      },
+      {
+        "heading": "Как это работает",
+        "body": "SLI считают как отношение хороших событий к валидным: `good / valid`. Для latency — доля запросов быстрее порога. SLO задают на скользящем окне; error budget = 1 − SLO. Burn rate показывает скорость расхода: 1× — ровно до конца окна, 14.4× за час съедает около 2% 30-дневного бюджета.\n\nCapacity planning начинается с requests и потребления: нужен запас на отказ зоны, время старта подов и задержку HPA. Смотрят saturation, очередь, p99, pending-поды, eviction, OOMKilled. Observability — метрики, логи и трассы с корреляцией.\n\nИнцидент ведут по ролям: incident commander, operations lead, communications lead. Сначала стабилизируют сервис, затем ищут root cause. Постмортем blameless фиксирует impact, timeline, detection, response и действия с владельцами."
+      },
+      {
+        "heading": "Практический пример",
+        "body": "Многогоночный алерт на выгорание бюджета для SLO 99.9%:\n\n```promql\nsum(rate(http_requests_total{job=\"api\",code=~\"5..\"}[5m]))\n/\nsum(rate(http_requests_total{job=\"api\"}[5m]))\n> 14.4 * 0.001\n```\n\nПорог 14.4× за 5-минутное окно ловит быстрый расход, но один всплеск может дать ложное срабатывание. В продакшене добавляют второе, более длинное окно (например, 6 часов) и требуют превышения обоих, а также отдельный slow-burn алерт. Для latency SLI числитель — запросы быстрее порога, знаменатель — все валидные запросы, а не только успешные.\n\nПанель должна показывать SLO, остаток бюджета, burn rate, насыщение, pending-поды и ошибки по зависимостям. Алерт без ссылки на runbook и владельца — незавершённая работа."
+      },
+      {
+        "heading": "Типичные ошибки",
+        "body": "- Ставить SLO 100%: бюджет нулевой, релизы невозможны, а цель недостижима.\n- Считать SLI по среднему latency вместо перцентиля или доли хороших запросов.\n- Алертить на каждую причину (CPU, рестарт) вместо пользовательского симптома.\n- Путать SLA и SLO и обещать бизнесу внутреннюю цель.\n- Планировать capacity только по среднему CPU, игнорируя пики и отказ зоны.\n- Забывать время старта подов и задержку HPA при расчёте запаса.\n- Хранить логи без correlation id и трасс, а затем искать причину вручную.\n- Проводить постмортем как поиск виноватого, теряя системные выводы."
+      },
+      {
+        "heading": "Ограничения и компромиссы",
+        "body": "SLO — модель, а не реальность: метрики могут не покрывать часть пользователей, а окно и порог меняют вывод. Error budget не учитывает репутационный ущерб и крупные редкие инциденты; для них нужны отдельные политики. Многогоночные алерты сложнее в настройке и могут пропустить медленную деградацию, если окна подобраны плохо.\n\nНадёжность конкурирует со скоростью и стоимостью: запасные реплики, multi-zone и избыточная ёмкость стоят денег. Kubernetes добавляет свои отказы — eviction, throttling, медленный scheduling, проблемы CNI, — поэтому платформенные SLO нужны наряду с продуктовыми. Observability тоже не бесплатна: объём метрик и логов нужно ограничивать."
+      }
+    ],
+    "questions": [
+      {
+        "question": "Как связаны SLO, error budget и политика релизов?",
+        "answer": "SLO задаёт целевой уровень, а error budget — допустимый объём ошибок за окно. Пока бюджет остаётся, команда может рисковать и выпускать изменения; когда он исчерпан, политика включает заморозку рискованных релизов и приоритет работ по надёжности. Это делает компромисс явным и предотвращает ситуацию, когда надёжность обсуждают только после инцидента. Политика должна быть заранее согласована с бизнесом, иметь исключения для критичных исправлений и учитывать, что бюджет — не разрешение тратить его бездумно.",
+        "level": 5
+      },
+      {
+        "question": "Какие SLI имеет смысл измерять для платформы Kubernetes отдельно от продуктовых?",
+        "answer": "Платформенные SLI отражают способность кластера предоставлять ресурсы: доля успешных запросов к API-серверу и его latency, время планирования пода, доля подов, готовых в срок, количество pending-подов, eviction и OOMKilled, доступность узлов, задержка fsync etcd, успешность CNI/DNS. Они помогают отличить проблему приложения от проблемы платформы. Продуктовые SLI — успешность и latency пользовательских запросов. Смешивать их нельзя: высокий uptime кластера не означает, что сервис отвечает пользователю, и наоборот.",
+        "level": 5
+      },
+      {
+        "question": "Почему алерт по среднему CPU плох для дежурства и что использовать вместо него?",
+        "answer": "Средний CPU не показывает, страдает ли пользователь: сервис может быть перегружен при 40% из-за блокировок, или здоров при 90% из-за batch-нагрузки. Такой алерт создаёт шум и не отражает симптом. Лучше алертить на пользовательские SLI — рост ошибок и latency — и на saturation, который действительно предшествует отказу: queue depth, throttling, pending-поды, memory pressure. CPU полезен как диагностическая метрика на панели, но не как единственный повод будить дежурного.",
+        "level": 4
+      }
+    ],
+    "related": [
+      "k8s-resources",
+      "dist-resilience",
+      "sd-tradeoffs"
+    ],
+    "practiceProblemIds": []
+  }
+]

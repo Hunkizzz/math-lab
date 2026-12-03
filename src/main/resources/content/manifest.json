@@ -1,0 +1,39 @@
+{
+  "topics": [
+    "content/topics/java-core.json",
+    "content/topics/java-core-extra.json",
+    "content/topics/algorithms.json",
+    "content/topics/algorithms-structures.json",
+    "content/topics/algorithms-extra.json",
+    "content/topics/advanced-structures.json",
+    "content/topics/collections.json",
+    "content/topics/jvm.json",
+    "content/topics/concurrency.json",
+    "content/topics/spring.json",
+    "content/topics/databases.json",
+    "content/topics/messaging.json",
+    "content/topics/distributed.json",
+    "content/topics/kubernetes.json",
+    "content/topics/system-design.json",
+    "content/topics/architecture.json",
+    "content/topics/mathematics.json",
+    "content/topics/mathematics-advanced.json",
+    "content/topics/mathematics-advanced-2.json"
+  ],
+  "problems": [
+    "content/problems/arrays.json",
+    "content/problems/linked-stack-search.json",
+    "content/problems/trees-graphs.json",
+    "content/problems/heap-backtracking-dp.json",
+    "content/problems/senior-mixed.json",
+    "content/problems/matrices.json",
+    "content/problems/words-strings.json",
+    "content/problems/trees-extra.json",
+    "content/problems/mathematics.json",
+    "content/problems/advanced-structures.json"
+  ],
+  "learningPath": "content/learning-path.json",
+  "systemDesign": "content/system-design.json",
+  "incidents": "content/incidents.json",
+  "interviewBank": "content/interview-bank.json"
+}

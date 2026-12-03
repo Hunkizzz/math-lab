@@ -1,0 +1,417 @@
+[
+  {
+    "id": "spring-ioc",
+    "title": "IoC и DI: ApplicationContext, component scanning и constructor injection",
+    "section": "spring",
+    "levels": [
+      2,
+      3
+    ],
+    "summary": "IoC и DI в Spring: ApplicationContext, component scanning, constructor injection, bean definitions и типичные ошибки связывания.",
+    "prerequisites": [
+      "java-core-oop"
+    ],
+    "tags": [
+      "spring",
+      "ioc",
+      "di",
+      "application-context"
+    ],
+    "sections": [
+      {
+        "heading": "Определение",
+        "body": "**Inversion of Control (IoC)** — принцип, при котором объект не создаёт зависимости сам, а получает их извне; управление созданием и связыванием берёт на себя контейнер. **Dependency Injection (DI)** — конкретная форма IoC: зависимости передаются через конструктор, setter или поле.\n\nВ Spring контейнер представлен `BeanFactory` и его расширением `ApplicationContext`; последний добавляет события, i18n, загрузку ресурсов, `Environment`, AOP и интеграцию с Boot. Bean definition описывает класс, scope, ленивость, зависимости и callbacks."
+      },
+      {
+        "heading": "Зачем это нужно",
+        "body": "DI уменьшает связность, упрощает подмену реализаций и тестирование, централизует конфигурацию и lifecycle. Контейнер умеет применять прокси, транзакции, валидацию и другие сквозные механизмы к бинам.\n\nНо IoC — не самоцель: скрытые зависимости и «магия» автоконфигурации усложняют отладку. Constructor injection делает зависимости явными и позволяет объекту быть валидным сразу после создания; field injection прячет их и мешает тестам без контейнера."
+      },
+      {
+        "heading": "Как это работает",
+        "body": "`ApplicationContext` при старте читает bean definitions из аннотаций, Java-конфигурации и XML, выполняет `refresh()`, регистрирует post-processors и создаёт singleton-бины (по умолчанию eager). `@SpringBootApplication` включает `@ComponentScan`; сканируются классы в пакете приложения и ниже. Стереотипы `@Component`, `@Service`, `@Repository`, `@Controller` — частные случаи `@Component`.\n\n`@Bean`-метод в `@Configuration`-классе вызывается через CGLIB-прокси, поэтому повторный вызов возвращает тот же singleton. В lite-режиме (например, `@Bean` в `@Component` без `@Configuration`) прокси нет, и прямой вызов метода создаёт новый объект. Если у бина один конструктор, `@Autowired` не обязателен; при нескольких нужны `@Autowired` + `@Qualifier` или `@Primary`.\n\nЦиклические зависимости через конструктор не разрешаются; setter/field-цикл Spring исторически разруливает early references, но Boot 2.6+ по умолчанию запрещает такие циклы."
+      },
+      {
+        "heading": "Практический пример",
+        "body": "```java\n@Service\nfinal class OrderService {\n    private final PaymentGateway payments;\n    private final Clock clock;\n\n    OrderService(PaymentGateway payments, Clock clock) {\n        this.payments = payments;\n        this.clock = clock;\n    }\n}\n\n@Configuration\nclass PaymentConfig {\n    @Bean\n    PaymentGateway paymentGateway(PaymentClient client) {\n        return new HttpPaymentGateway(client);\n    }\n\n    @Bean\n    Clock clock() {\n        return Clock.systemUTC();\n    }\n}\n```\n\nКонструктор явно фиксирует обязательные зависимости, поля остаются final, а объект можно создать в unit-тесте без Spring: `new OrderService(fakeGateway, fixedClock)`. Если реализаций `PaymentGateway` несколько, выбирают `@Qualifier` или `@Primary`; сканирование ищет бины только в пакете приложения и ниже, поэтому класс из соседнего пакета без явного `@Import`/`@ComponentScan` не найдётся."
+      },
+      {
+        "heading": "Типичные ошибки",
+        "body": "- Field injection через `@Autowired`: зависимость не видна в API, поле нельзя сделать final, тест требует рефлексии или контейнера.\n- Создание сервиса через `new` в обход контейнера: не работают AOP, транзакции и lifecycle callbacks.\n- Несколько бинов одного типа без `@Qualifier`/`@Primary` — `NoUniqueBeanDefinitionException`.\n- Циклическая зависимость через конструкторы и попытка «починить» её field injection вместо декомпозиции.\n- Компонент вне пакета сканирования и отсутствие `@Import`.\n- Прямой вызов `@Bean`-метода в lite-режиме с ожиданием singleton.\n- Слишком широкий component scanning, который замедляет старт и втягивает лишние конфигурации."
+      },
+      {
+        "heading": "Ограничения и компромиссы",
+        "body": "Контейнер добавляет стоимость старта, reflection, прокси и runtime-ошибки вместо compile-time. Чрезмерная инъекция превращается в «конструктор на двадцать параметров» — это сигнал о нарушении связности, а не повод переходить на field injection.\n\nComponent scanning удобен, но скрывает граф зависимостей; в больших приложениях его ограничивают явными конфигурациями. DI не заменяет архитектуру: контейнер не решает проблемы транзакционных границ, циклических зависимостей и связанности. Для библиотек и небольших утилит ручное конструирование часто проще и прозрачнее."
+      }
+    ],
+    "questions": [
+      {
+        "question": "Почему constructor injection предпочтительнее field injection?",
+        "answer": "Constructor injection делает зависимости частью публичного контракта класса: их видно в сигнатуре, они обязательны, а поля можно объявить final. Объект валиден сразу после создания, его легко инстанцировать в unit-тесте без Spring и подменить зависимости обычными аргументами. Если зависимость отсутствует, приложение падает на старте, а не при первом вызове метода. Field injection скрывает зависимости, не позволяет final-поля, требует reflection в тестах и провоцирует «божественные» классы с десятком внедрённых полей. Setter injection уместен для действительно опциональных зависимостей или переконфигурации, но обязательные зависимости лучше передавать через конструктор.",
+        "level": 2
+      },
+      {
+        "question": "Чем ApplicationContext отличается от BeanFactory?",
+        "answer": "`BeanFactory` — базовый IoC-контейнер: он создаёт и связывает бины, но предоставляет минимальный набор возможностей и обычно загружает их лениво. `ApplicationContext` расширяет его и добавляет публикацию событий, `MessageSource` для i18n, загрузку ресурсов, `Environment` с профилями и properties, автоматическую регистрацию `BeanPostProcessor` и инфраструктуру для AOP. В приложениях Spring Boot используется именно `ApplicationContext`; eager-создание singleton-бинов позволяет обнаружить ошибки конфигурации на старте. `BeanFactory` может быть полезен в очень лёгких сценариях, но в типичном приложении его возможностей недостаточно.",
+        "level": 3
+      },
+      {
+        "question": "Почему вызов @Bean-метода внутри @Configuration возвращает singleton, а в lite-режиме — нет?",
+        "answer": "`@Configuration` по умолчанию обрабатывается через CGLIB: Spring создаёт подкласс конфигурационного класса и перехватывает вызовы `@Bean`-методов. Если метод уже вызывался контейнером, перехватчик возвращает существующий singleton из контейнера, поэтому прямой вызов `paymentGateway()` внутри другого `@Bean`-метода не создаёт второй объект. В lite-режиме — например, при `@Bean` в `@Component` или при `@Configuration(proxyBeanMethods = false)` — подкласса нет, и обычный вызов метода выполняет его тело, создавая новый экземпляр. Контейнер всё равно создаст singleton при собственном вызове метода, но внутренние прямые вызовы нужно заменить на инъекцию зависимости.",
+        "level": 3
+      }
+    ],
+    "related": [
+      "spring-bean-lifecycle",
+      "spring-aop-proxy",
+      "spring-transactions"
+    ],
+    "practiceProblemIds": []
+  },
+  {
+    "id": "spring-bean-lifecycle",
+    "title": "Жизненный цикл бина: BeanPostProcessor, scopes и circular dependencies",
+    "section": "spring",
+    "levels": [
+      3,
+      4
+    ],
+    "summary": "Путь бина от instantiation до destroy: BeanPostProcessor, init-методы, scopes, прокси и разрешение циклических зависимостей.",
+    "prerequisites": [
+      "spring-ioc"
+    ],
+    "tags": [
+      "spring",
+      "bean-lifecycle",
+      "beanpostprocessor",
+      "scopes"
+    ],
+    "sections": [
+      {
+        "heading": "Определение",
+        "body": "Жизненный цикл бина — последовательность шагов от регистрации bean definition до уничтожения. Основные этапы: создание экземпляра, внедрение зависимостей, aware-callbacks, `BeanPostProcessor.postProcessBeforeInitialization`, init-методы (`@PostConstruct`, `InitializingBean.afterPropertiesSet`, custom init-method), `postProcessAfterInitialization` (здесь часто создаётся AOP-прокси), использование и destroy-callbacks (`@PreDestroy`, `DisposableBean.destroy`, custom destroy-method).\n\nSingleton создаётся контейнером и уничтожается им; prototype контейнер не уничтожает."
+      },
+      {
+        "heading": "Зачем это нужно",
+        "body": "Понимание порядка нужно, когда инициализация зависит от других бинов, когда прокси должен быть создан до использования и когда ресурсы нужно освободить. Ошибка с `@PostConstruct` на прокси, инициализацией через конструктор или закрытием prototype-бина приводит к утечкам и неожиданному порядку.\n\nLifecycle callbacks — точка расширения для метрик, прогрева кеша и регистрации. На собеседовании важно не заучить список, а объяснить, почему AOP-прокси появляется после init и какие методы контейнер реально вызывает."
+      },
+      {
+        "heading": "Как это работает",
+        "body": "Порядок для singleton: bean definition → instantiation (constructor/factory method) → population (setter/field injection) → `BeanNameAware`, `BeanFactoryAware`, `ApplicationContextAware` → BPP before init (включая обработку `@PostConstruct`) → `InitializingBean.afterPropertiesSet` → init-method → BPP after init → готовый бин. BPP применяются к обычным бинам; именно `postProcessAfterInitialization` обычно возвращает прокси вместо исходного объекта. `@PostConstruct` выполняется до проксирования, поэтому `this` внутри него — не прокси, и `@Transactional` через self-invocation не сработает.\n\nScopes: singleton (один на контекст), prototype (новый на `getBean`/точку внедрения), request/session/application в web, custom. Prototype, внедрённый в singleton, фиксируется при создании singleton; для свежего экземпляра нужен `ObjectProvider`, `@Lookup` или scoped proxy. Циклические зависимости singleton через setter/field разрешаются через три кеша (`singletonObjects`, `earlySingletonObjects`, `singletonFactories`), отдающие раннюю ссылку и early-прокси; конструкторный цикл и prototype-цикл не поддерживаются. Начиная с Boot 2.6 циклические ссылки по умолчанию запрещены."
+      },
+      {
+        "heading": "Практический пример",
+        "body": "```java\n@Component\nfinal class ReportCache {\n    private final DataSource dataSource;\n    private Map<String, Report> cache;\n\n    ReportCache(DataSource dataSource) {\n        this.dataSource = dataSource;\n    }\n\n    @PostConstruct\n    void warmUp() {\n        cache = loadFrom(dataSource);\n    }\n\n    @PreDestroy\n    void clear() {\n        cache.clear();\n    }\n}\n```\n\n`@PostConstruct` вызывается после внедрения зависимостей, поэтому `dataSource` уже доступен; `@PreDestroy` — при закрытии контекста. Если `ReportCache` обёрнут AOP-прокси, `@PostConstruct` всё равно выполняется на целевом объекте до создания прокси. Для prototype-бина `@PreDestroy` контейнер не вызовет: жизненным циклом такого объекта управляет код, который его получил. Если нужна свежая prototype-зависимость в singleton, используют `ObjectProvider<Report>` или `@Lookup`, а не прямое поле."
+      },
+      {
+        "heading": "Типичные ошибки",
+        "body": "- Ожидание `@PreDestroy` для prototype-бина: контейнер не отслеживает его уничтожение.\n- Внедрение prototype в singleton и ожидание нового экземпляра на каждый вызов.\n- Инициализация, которой нужны прокси или транзакции, в конструкторе или `@PostConstruct` через self-invocation.\n- Разрешение конструкторного цикла через field injection вместо декомпозиции.\n- `BeanPostProcessor`, возвращающий null или исходный объект вместо прокси, — ломает цепочку.\n- Смешивание `@PostConstruct` и `afterPropertiesSet` без понимания порядка.\n- Забытый `@DependsOn` там, где порядок действительно важен, или, наоборот, лишние зависимости.\n- Включение `allow-circular-references` вместо устранения причины цикла."
+      },
+      {
+        "heading": "Ограничения и компромиссы",
+        "body": "Порядок BPP регулируется `Ordered`/`@Order`, но обилие post-processors делает старт менее предсказуемым. Ранние ссылки при setter-цикле могут отдать частично инициализированный объект, поэтому такой способ разрешения зависимостей хрупок; конструкторный цикл лучше исправлять архитектурно.\n\nScoped proxy добавляет уровень косвенности и требует понимания, когда создаётся реальный объект. Уничтожение singleton-бинов идёт в порядке, обратном созданию зависимостей, но полагаться на тонкие детали порядка между независимыми бинами не стоит. Наконец, lifecycle callbacks усложняют тестирование: чем меньше логики в них, тем проще контейнер и надежнее поведение."
+      }
+    ],
+    "questions": [
+      {
+        "question": "Опишите порядок жизненного цикла Spring-бина и место создания AOP-прокси.",
+        "answer": "Сначала контейнер создаёт экземпляр через конструктор или factory method, затем внедряет зависимости. Далее вызываются aware-callbacks, before-init `BeanPostProcessor` (включая обработку `@PostConstruct`), `InitializingBean.afterPropertiesSet`, custom init-method и `postProcessAfterInitialization`. Именно на последнем шаге инфраструктура AOP обычно возвращает прокси вместо исходного бина, поэтому прокси не существует во время `@PostConstruct` и `afterPropertiesSet`. После этого бин готов к использованию. При закрытии контекста выполняются `@PreDestroy`, `DisposableBean.destroy` и custom destroy-method; для prototype-бинов контейнер destroy-callbacks не вызывает, если объект не был зарегистрирован отдельно.",
+        "level": 4
+      },
+      {
+        "question": "Как Spring разрешает циклические зависимости и почему конструкторный цикл не работает?",
+        "answer": "Для singleton-бинов Spring использует три кеша: `singletonObjects` с полностью готовыми объектами, `earlySingletonObjects` с ранними ссылками и `singletonFactories` с фабриками. Создавая A, контейнер может выставить фабрику до заполнения свойств; когда B запрашивает A, он получает раннюю ссылку, и цикл замыкается. Если нужен AOP-прокси, фабрика может вернуть early-прокси. Конструкторный цикл невозможен, потому что объект ещё не создан и выставлять нечего. Prototype-циклы тоже не поддерживаются. Начиная с Boot 2.6 такие ссылки по умолчанию запрещены; правильное решение — устранить цикл через выделение третьего бина, `@Lazy` или событие, а не включать обходной режим.",
+        "level": 4
+      },
+      {
+        "question": "Чем singleton отличается от prototype и как внедрить prototype в singleton правильно?",
+        "answer": "Singleton создаётся один раз на `ApplicationContext` и переиспользуется; prototype — новый экземпляр на каждый `getBean` или точку внедрения. Если prototype внедрить обычным полем в singleton, Spring создаст его один раз при создании singleton, и дальше будет возвращаться один и тот же объект. Чтобы получать свежий экземпляр, используют `ObjectProvider<T>.getObject()`, `@Lookup`-метод, scoped proxy (`@Scope(proxyMode = TARGET_CLASS)`) или явный вызов `getBean` через провайдер. Request/session scope в singleton без proxy приведёт к ошибке scope mismatch. Также помните, что контейнер не вызывает destroy-callbacks для prototype-бинов.",
+        "level": 3
+      }
+    ],
+    "related": [
+      "spring-ioc",
+      "spring-aop-proxy",
+      "spring-transactions"
+    ],
+    "practiceProblemIds": []
+  },
+  {
+    "id": "spring-aop-proxy",
+    "title": "AOP и прокси: JDK dynamic proxy, CGLIB и self-invocation",
+    "section": "spring",
+    "levels": [
+      3,
+      4
+    ],
+    "summary": "Прокси-based AOP в Spring: JDK dynamic proxy против CGLIB, self-invocation, pointcut-выражения и границы применимости.",
+    "prerequisites": [
+      "spring-bean-lifecycle"
+    ],
+    "tags": [
+      "spring",
+      "aop",
+      "proxy",
+      "cglib"
+    ],
+    "sections": [
+      {
+        "heading": "Определение",
+        "body": "Spring AOP — реализация аспектно-ориентированного программирования на основе **прокси**: контейнер оборачивает бин, и вызовы методов проходят через перехватчик, который применяет advice (before, after, around, afterReturning, afterThrowing). Join point в Spring AOP — только выполнение метода Spring-бина; поля, конструкторы и внутренние вызовы не перехватываются.\n\nPointcut задаёт, какие методы подходят, advice — что делать. Прокси создаётся `BeanPostProcessor`-ом после инициализации бина."
+      },
+      {
+        "heading": "Зачем это нужно",
+        "body": "AOP убирает сквозную логику (транзакции, безопасность, метрики, кеширование, retry) из бизнес-кода и позволяет централизованно менять поведение. Прокси-подход не требует специального компилятора и работает с обычными бинами, но накладывает ограничения: перехватываются только внешние вызовы через прокси, а final-классы и final-методы не подходят для CGLIB; private-методы также не перехватываются.\n\nПонимание этих границ объясняет, почему `@Transactional` «не работает» при self-invocation."
+      },
+      {
+        "heading": "Как это работает",
+        "body": "Spring выбирает JDK dynamic proxy, если бин реализует интерфейсы, или CGLIB, если нужен прокси класса. JDK-прокси реализует те же интерфейсы и делегирует `InvocationHandler`; CGLIB генерирует подкласс и переопределяет методы. Spring Boot по умолчанию использует CGLIB (`proxyTargetClass=true`); внедрение по интерфейсу остаётся переносимым между типами прокси. CGLIB не может проксировать final-класс, final/private/static методы; JDK-прокси не видит методы, которых нет в интерфейсе.\n\n**Self-invocation**: вызов `this.inner()` внутри бина идёт напрямую в целевой объект, минуя прокси, поэтому advice не применяется. Решения: вынести метод в отдельный бин, использовать `TransactionTemplate`, внедрить прокси самого себя через `@Lazy`/`ObjectProvider` (осторожно с циклами и дизайном) или включить AspectJ weaving. `AopContext.currentProxy()` требует `exposeProxy=true` и связывает код со Spring.\n\nPointcut: `execution(* com.example.service..*.*(..))`, `@annotation(...)`, `@within(...)`, `bean(...)`, `args(...)`. `this()` проверяет тип прокси, `target()` — тип целевого объекта. `@Around` обязан вызвать `proceed()`, иначе метод не выполнится; порядок аспектов задаётся `@Order`."
+      },
+      {
+        "heading": "Практический пример",
+        "body": "```java\n@Aspect\n@Component\nclass TimedAspect {\n    @Around(\"@annotation(com.example.Timed)\")\n    Object measure(ProceedingJoinPoint pjp) throws Throwable {\n        long start = System.nanoTime();\n        try {\n            return pjp.proceed();\n        } finally {\n            Metrics.record(pjp.getSignature().getName(),\n                    System.nanoTime() - start);\n        }\n    }\n}\n```\n\nАспект перехватывает только внешние вызовы методов бинов, помеченных `@Timed`. Если `OrderService.place()` вызывает `this.validate()` с `@Timed`, аннотация на `validate` не сработает: вызов не проходит через прокси. Исправление — вынести `validate` в отдельный бин или вызывать его через внедрённый прокси. Для транзакций предпочтительнее архитектурное разделение: внешний сервис вызывает другой бин, и граница транзакции проходит через прокси."
+      },
+      {
+        "heading": "Типичные ошибки",
+        "body": "- Ожидание, что self-invocation применит `@Transactional`, `@Cacheable` или `@Async`.\n- `@Transactional`/AOP на private, final или static методах, которые прокси не перехватывает.\n- Проксирование final-класса через CGLIB.\n- Вызов `new Service()` вместо бина: прокси и advice отсутствуют.\n- Аннотация на интерфейсе при CGLIB-прокси и путаница в том, где ищется metadata.\n- Слишком широкий pointcut, который замедляет приложение и перехватывает инфраструктурные методы.\n- `@Around` без `proceed()` или без возврата результата.\n- Полная зависимость бизнес-кода от `AopContext.currentProxy()` и `exposeProxy=true`.\n- Ожидание, что AOP перехватит конструктор, поле или вызов внутри метода."
+      },
+      {
+        "heading": "Ограничения и компромиссы",
+        "body": "Spring AOP работает только с методами Spring-бинов и только при вызове через прокси; это не полноценный AspectJ. Proxy добавляет уровень косвенности, влияет на stack trace, `equals`/`hashCode` и приведение типов: JDK-прокси реализует интерфейсы, CGLIB — подкласс, но final-классы и методы ему недоступны.\n\nAspectJ weaving мощнее (конструкторы, поля, self-invocation), но требует compile-time/load-time инфраструктуры и усложняет сборку. Для транзакций и кеша прокси-подхода обычно достаточно, если границы вызовов проходят между бинами. Чем меньше магии и шире pointcut, тем сложнее диагностировать поведение; аспекты должны быть узкими и наблюдаемыми."
+      }
+    ],
+    "questions": [
+      {
+        "question": "Чем JDK dynamic proxy отличается от CGLIB и какой тип использует Spring Boot?",
+        "answer": "JDK dynamic proxy создаёт класс, реализующий интерфейсы целевого бина, и перенаправляет вызовы в `InvocationHandler`; методы, которых нет в интерфейсе, перехватить нельзя. CGLIB генерирует подкласс целевого класса и переопределяет методы, поэтому работает с классами без интерфейсов, но не может проксировать final-класс, final/private/static методы. Spring Framework по умолчанию выбирает JDK-прокси при наличии интерфейсов, а Spring Boot — CGLIB (`spring.aop.proxy-target-class=true`). Из-за этого внедрение по конкретному классу в Boot обычно работает, а в чистом Spring с JDK-прокси — нет. Для совместимости внедряйте по интерфейсу и не делайте классы/методы final.",
+        "level": 3
+      },
+      {
+        "question": "Почему self-invocation обходит AOP и как это исправить?",
+        "answer": "Прокси — это внешняя обёртка; когда внешний код вызывает метод бина, вызов идёт через прокси, и advice срабатывает. Внутри метода `this.inner()` — это ссылка на целевой объект, а не на прокси, поэтому вызов выполняется напрямую и перехватчик не участвует. Это касается `@Transactional`, `@Cacheable`, `@Async`, `@Retryable` и любого proxy-based AOP. Исправления: вынести внутренний метод в отдельный бин и внедрить его; использовать `TransactionTemplate`/`CacheManager` явно; внедрить прокси себя через `@Lazy` или `ObjectProvider`; применить AspectJ weaving. Выбор зависит от архитектуры: чаще всего правильнее разделить ответственность между бинами, а не тащить self-proxy.",
+        "level": 4
+      },
+      {
+        "question": "Чем pointcut this() отличается от target() и какие ограничения есть у Spring AOP?",
+        "answer": "`this()` в pointcut проверяет тип объекта, через который был вызван метод, то есть прокси; `target()` — тип целевого объекта за прокси. При JDK-прокси `this()` может соответствовать только интерфейсу, а `target()` — конкретному классу, поэтому выражения могут давать разные результаты. Spring AOP поддерживает только method execution join points для Spring-бинов: конструкторы, инициализация полей, private/final/static методы и внутренние вызовы не перехватываются. Advice применяется при вызове через прокси, а не при любом обращении к объекту. AspectJ с weaving снимает часть этих ограничений, но добавляет сложность сборки и загрузки классов.",
+        "level": 4
+      }
+    ],
+    "related": [
+      "spring-bean-lifecycle",
+      "spring-transactions",
+      "spring-ioc"
+    ],
+    "practiceProblemIds": []
+  },
+  {
+    "id": "spring-transactions",
+    "title": "@Transactional: прокси, propagation, isolation и rollback rules",
+    "section": "spring",
+    "levels": [
+      3,
+      4
+    ],
+    "summary": "@Transactional через AOP-прокси: propagation, isolation, rollback rules, границы транзакций и типичные production-ошибки.",
+    "prerequisites": [
+      "spring-aop-proxy",
+      "db-transactions"
+    ],
+    "tags": [
+      "spring",
+      "transactions",
+      "propagation",
+      "isolation"
+    ],
+    "sections": [
+      {
+        "heading": "Определение",
+        "body": "`@Transactional` — декларативное управление транзакциями через Spring AOP. Прокси перехватывает внешний вызов метода, `TransactionInterceptor` запрашивает транзакцию у `PlatformTransactionManager` и выполняет метод в границах транзакции: commit при успехе, rollback по правилам.\n\nАннотация задаёт propagation, isolation, readOnly, timeout и rollbackFor; `@EnableTransactionManagement` включает инфраструктуру (в Boot — auto-configuration)."
+      },
+      {
+        "heading": "Зачем это нужно",
+        "body": "Транзакция нужна для атомарности нескольких изменений и согласованного чтения. Декларативный подход убирает boilerplate, но границы важны: слишком широкая транзакция держит блокировки и соединения, слишком узкая оставляет частичные изменения.\n\nПонимание прокси и propagation объясняет большинство production-инцидентов: «транзакция не откатилась», «изменения не видны», «закончились соединения». Граница транзакции — это ещё и граница удержания соединения из пула, поэтому её длительность напрямую влияет на пропускную способность."
+      },
+      {
+        "heading": "Как это работает",
+        "body": "Proxy-based: self-invocation, private/final методы и вызовы `new` не перехватываются. `REQUIRED` (default) присоединяется к текущей транзакции или создаёт новую; `REQUIRES_NEW` приостанавливает текущую и открывает независимую (отдельное соединение, свой commit/rollback); `NESTED` использует savepoint, если менеджер и БД поддерживают; `SUPPORTS` работает с транзакцией при наличии, `NOT_SUPPORTED` приостанавливает её, `MANDATORY` требует существующую, `NEVER` запрещает. `REQUIRES_NEW` в цикле может исчерпать пул соединений.\n\nIsolation: DEFAULT, READ_UNCOMMITTED, READ_COMMITTED, REPEATABLE_READ, SERIALIZABLE; реальная семантика зависит от БД (PostgreSQL по умолчанию READ_COMMITTED, MySQL InnoDB — REPEATABLE_READ). Rollback по умолчанию только для `RuntimeException` и `Error`; checked-исключение не откатывает транзакцию, если не указан `rollbackFor`. Пойманное исключение не откатывает транзакцию, а исключение из внутреннего `REQUIRED`-метода помечает общую транзакцию rollback-only, и внешний commit может дать `UnexpectedRollbackException`.\n\nГраницы: public-методы сервиса, короткие транзакции, без HTTP/IO внутри, retry на deadlock/serialization failure с идемпотентностью и outbox."
+      },
+      {
+        "heading": "Практический пример",
+        "body": "```java\n@Service\nclass OrderService {\n    private final OrderRepository orders;\n    private final AuditService audit;\n\n    @Transactional\n    public void place(Order order) {\n        orders.save(order);\n        audit.write(order.id());\n        if (order.total().signum() < 0) {\n            throw new IllegalArgumentException();\n        }\n    }\n}\n\n@Service\nclass AuditService {\n    private final AuditRepository audits;\n\n    @Transactional(propagation = Propagation.REQUIRES_NEW)\n    public void write(long orderId) {\n        audits.save(new AuditRecord(orderId));\n    }\n}\n```\n\n`place` и `write` — разные бины, поэтому вызов проходит через прокси. Если после аудита бросить исключение, транзакция заказа откатится, а аудит, выполненный в `REQUIRES_NEW`, останется. Это осознанный выбор: аудит фиксируется независимо, но занимает второе соединение и может пережить откат бизнес-операции. Для проверяемого исключения, которое должно откатывать транзакцию, указывают `@Transactional(rollbackFor = Exception.class)`."
+      },
+      {
+        "heading": "Типичные ошибки",
+        "body": "- Self-invocation: внутренний вызов `@Transactional`-метода не проходит через прокси.\n- `@Transactional` на private/final методе или на классе, созданном через `new`.\n- Ожидание rollback для checked-исключения без `rollbackFor`.\n- Поймать исключение внутри транзакционного метода и завершить его нормально.\n- Долгие HTTP/IO-вызовы внутри транзакции: соединения и блокировки удерживаются.\n- `REQUIRES_NEW` в цикле или под нагрузкой: пул соединений исчерпывается.\n- Предположение, что `readOnly` — это ограничение прав или что DEFAULT isolation одинаков везде.\n- Транзакция на уровне контроллера вместо сервисного слоя.\n- Игнорирование deadlock/serialization failures без retry и идемпотентности.\n- Ожидание, что `@Transactional` покроет отправку сообщения или запись в файл."
+      },
+      {
+        "heading": "Ограничения и компромиссы",
+        "body": "Локальная транзакция Spring не становится распределённой: несколько БД, Kafka и внешние сервисы требуют Saga, outbox или XA, который сложен в эксплуатации. Propagation и isolation зависят от менеджера и СУБД; `NESTED` доступен не везде, а у JPA границы flush и savepoint имеют нюансы.\n\nДлинные транзакции увеличивают contention и риск таймаутов; короткие — требуют продуманных компенсаций. Retry должен быть идемпотентным и ограниченным. `@Transactional` не защищает от lost update при недостаточной изоляции — нужны optimistic locking (`@Version`) или явные блокировки. Наконец, декларативность скрывает фактическую границу: её нужно проектировать по бизнес-операции, а не по удобству аннотирования."
+      }
+    ],
+    "questions": [
+      {
+        "question": "Чем propagation REQUIRED, REQUIRES_NEW и NESTED отличаются на практике?",
+        "answer": "`REQUIRED` — значение по умолчанию: если транзакция уже есть, метод присоединяется к ней, и откат любой части откатывает всё; иначе создаётся новая. `REQUIRES_NEW` всегда приостанавливает текущую транзакцию и открывает независимую, обычно на отдельном соединении: внутренний commit/rollback не влияет на внешнюю, а внешний откат не отменяет уже зафиксированное. `NESTED` создаёт вложенную транзакцию через savepoint, если это поддерживают менеджер и БД: откат вложенной части возвращает к savepoint, но внешняя транзакция остаётся активной. На практике `REQUIRES_NEW` может исчерпать пул соединений и создать данные, пережившие откат бизнес-операции; `NESTED` недоступен для части конфигураций JPA и требует проверки семантики БД.",
+        "level": 4
+      },
+      {
+        "question": "Какие исключения откатывают @Transactional по умолчанию?",
+        "answer": "По умолчанию Spring откатывает транзакцию при `RuntimeException` и `Error`, но не при проверяемых (checked) исключениях. Если метод объявляет `throws IOException` и бросает его, транзакция может зафиксироваться, хотя операция завершилась ошибкой. Чтобы изменить правило, указывают `rollbackFor = Exception.class` или конкретный тип, а также `noRollbackFor`. Важно, где исключение поймано: если внутри метода его перехватили и не пробросили, прокси видит нормальное завершение и делает commit. Если внутренний `REQUIRED`-метод пометил транзакцию rollback-only, внешний commit приведёт к `UnexpectedRollbackException`, даже если внешний код исключение обработал.",
+        "level": 3
+      },
+      {
+        "question": "Почему @Transactional не срабатывает при вызове метода внутри того же бина?",
+        "answer": "`@Transactional` реализован через прокси: при внешнем вызове прокси открывает транзакцию и только затем вызывает целевой метод. Внутри бина `this.method()` обращается к целевому объекту напрямую, минуя прокси, поэтому `TransactionInterceptor` не участвует и аннотация игнорируется. То же происходит с private/final методами и объектами, созданными через `new`. Решения: вынести метод в отдельный Spring-бин, использовать `TransactionTemplate`, внедрить прокси самого себя через `@Lazy`/`ObjectProvider` или применить AspectJ weaving. Архитектурно предпочтительнее разделить бизнес-операции между бинами, чтобы граница транзакции совпадала с границей сервиса.",
+        "level": 3
+      },
+      {
+        "question": "Что означает readOnly = true и гарантирует ли он отсутствие изменений?",
+        "answer": "`readOnly = true` — это hint для `PlatformTransactionManager` и провайдера persistence: Hibernate может не выполнять dirty checking и отложенный flush, а драйвер/БД — выбрать оптимизации. Это не универсальный запрет на запись: код с native SQL, прямым JDBC или некоторыми операциями JPA всё равно может изменить данные, а СУБД не обязана отклонять запись. Кроме того, readOnly не заменяет права доступа и не гарантирует, что транзакция уйдёт на реплику. Использовать его стоит для действительно читающих сервисов, но рассчитывать на него как на защитный механизм нельзя. Для запрета изменений нужны права, архитектура и тесты.",
+        "level": 4
+      }
+    ],
+    "related": [
+      "spring-aop-proxy",
+      "db-transactions",
+      "db-isolation-mvcc"
+    ],
+    "practiceProblemIds": []
+  },
+  {
+    "id": "spring-mvc",
+    "title": "Spring MVC: DispatcherServlet, validation и обработка ошибок",
+    "section": "spring",
+    "levels": [
+      2,
+      3
+    ],
+    "summary": "DispatcherServlet, аргументы и возвращаемые значения, Bean Validation, @ControllerAdvice и обработка ошибок в Spring MVC.",
+    "prerequisites": [
+      "spring-ioc"
+    ],
+    "tags": [
+      "spring",
+      "spring-mvc",
+      "rest",
+      "validation"
+    ],
+    "sections": [
+      {
+        "heading": "Определение",
+        "body": "Spring MVC — servlet-фреймворк, построенный вокруг **front controller** `DispatcherServlet`. Он принимает HTTP-запрос, находит handler через `HandlerMapping`, вызывает его через `HandlerAdapter`, преобразует аргументы и возвращаемое значение и обрабатывает исключения.\n\nКонтроллеры аннотируются `@Controller`/`@RestController`; `@RestController` = `@Controller` + `@ResponseBody`. В Boot `DispatcherServlet` регистрируется автоматически и отображается на `/`."
+      },
+      {
+        "heading": "Зачем это нужно",
+        "body": "MVC отделяет HTTP-слой от бизнес-логики, даёт декларативный routing, content negotiation, валидацию и единообразную обработку ошибок. Понимание pipeline нужно для отладки 404/415/400, выбора между filter, interceptor и advice и корректного REST API.\n\nСлой контроллера должен быть тонким: валидация входа, вызов сервиса, формирование ответа. Единый формат ошибок и явные DTO упрощают контракт API и тестирование; без этого разные эндпоинты начинают отвечать по-разному."
+      },
+      {
+        "heading": "Как это работает",
+        "body": "Поток: `DispatcherServlet` → `HandlerMapping` (обычно `RequestMappingHandlerMapping`) → `HandlerExecutionChain` с interceptors → `HandlerAdapter` (`RequestMappingHandlerAdapter`) → `HandlerMethodArgumentResolver` для `@PathVariable`, `@RequestParam`, `@RequestBody`, `@ModelAttribute`, `@RequestHeader`, `Principal`; `HttpMessageConverter` читает JSON. Затем `ReturnValueHandler` и `HttpMessageConverter` пишут ответ; имя view передаётся `ViewResolver`. Исключения проходят через `HandlerExceptionResolver`: `@ExceptionHandler` в контроллере, затем `@ControllerAdvice`, затем обработчики Boot (`/error`).\n\nВалидация: `@Valid`/`@Validated` запускает Bean Validation; для `@RequestBody` ошибка даёт `MethodArgumentNotValidException`, для model attribute — `BindException`. `BindingResult` должен идти сразу после валидируемого аргумента и позволяет обработать ошибки в методе. `ResponseEntity` управляет статусом и заголовками; `ProblemDetail` (Spring 6) стандартизирует тело ошибки по RFC 7807. `@ControllerAdvice` глобален, `@ExceptionHandler` в конкретном контроллере имеет приоритет. Filter работает до DispatcherServlet, interceptor — внутри MVC, advice — только для исключений контроллера."
+      },
+      {
+        "heading": "Практический пример",
+        "body": "```java\n@RestController\n@RequestMapping(\"/api/orders\")\nclass OrderController {\n    private final OrderService orders;\n\n    OrderController(OrderService orders) {\n        this.orders = orders;\n    }\n\n    @GetMapping(\"/{id}\")\n    OrderDto get(@PathVariable long id) {\n        return orders.get(id);\n    }\n\n    @PostMapping\n    ResponseEntity<OrderDto> create(@Valid @RequestBody CreateOrderRequest request) {\n        OrderDto created = orders.create(request);\n        return ResponseEntity.status(HttpStatus.CREATED).body(created);\n    }\n}\n\n@RestControllerAdvice\nclass ApiErrors {\n    @ExceptionHandler(OrderNotFound.class)\n    ProblemDetail notFound(OrderNotFound ex) {\n        return ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, ex.getMessage());\n    }\n}\n```\n\n`@Valid` на `@RequestBody` запускает валидацию DTO; при ошибке Spring вернёт 400, а `@RestControllerAdvice` может переопределить формат. Контроллер принимает и возвращает DTO, а не JPA-сущность, чтобы не допустить mass assignment и проблем с ленивой загрузкой. `ResponseEntity` позволяет явно указать 201 Created и заголовки."
+      },
+      {
+        "heading": "Типичные ошибки",
+        "body": "- Забыть `@Valid` и ожидать автоматической проверки DTO.\n- Поставить `BindingResult` не сразу после валидируемого аргумента.\n- Принимать/возвращать JPA-сущность: mass assignment, lazy loading, циклическая сериализация.\n- Ловить исключения в контроллере и терять статус/формат, который должен обработать advice.\n- Использовать `@Controller` без `@ResponseBody` и получать 404/неверный view.\n- Дублировать `@RequestMapping` и получать ambiguous mapping.\n- Валидировать только в контроллере, хотя сервис вызывается из других мест.\n- Путать filter, interceptor и `@ControllerAdvice`: у них разные точки и возможности.\n- Возвращать 200 при ошибке или противоречивый контракт ошибок в разных эндпоинтах."
+      },
+      {
+        "heading": "Ограничения и компромиссы",
+        "body": "Spring MVC блокирующий: поток занят на время запроса, а масштабирование упирается в пул и внешние вызовы. Виртуальные потоки Java 21 уменьшают стоимость блокировки, но не отменяют таймауты и backpressure. Для streaming и реактивных сценариев с обратным давлением нужен WebFlux, а не MVC.\n\nАннотационная магия усложняет понимание порядка resolver-ов и advice; кастомные argument resolver-ы и converters добавляют гибкость, но требуют тестов. Bean Validation не заменяет бизнес-валидацию, а `@ControllerAdvice` легко сделать свалкой разнородных ошибок. Контракт API должен быть явным: коды, тело ошибки и документация важнее количества аннотаций."
+      }
+    ],
+    "questions": [
+      {
+        "question": "Опишите путь HTTP-запроса через DispatcherServlet.",
+        "answer": "`DispatcherServlet` получает запрос и через `HandlerMapping` находит handler и цепочку interceptors. Затем `HandlerAdapter` вызывает метод контроллера: `HandlerMethodArgumentResolver` собирает аргументы из пути, query-параметров, заголовков и тела, а `HttpMessageConverter` преобразует JSON в DTO. После вызова `ReturnValueHandler` обрабатывает результат: `@ResponseBody` и `ResponseEntity` проходят через message converter, имя view — через `ViewResolver`. Если метод или resolver бросает исключение, `HandlerExceptionResolver` ищет `@ExceptionHandler`, затем `@ControllerAdvice`, затем отдаёт ошибку стандартному обработчику. Фильтры выполняются до сервлета, interceptors — внутри MVC, поэтому их возможности и порядок различаются.",
+        "level": 2
+      },
+      {
+        "question": "Как работает валидация @Valid в контроллере и какие исключения она порождает?",
+        "answer": "`@Valid` (или `@Validated`) на аргументе запускает Bean Validation перед вызовом метода. Для `@RequestBody` ошибки собираются в `MethodArgumentNotValidException`, для model attribute — в `BindException`; при отсутствии `BindingResult` Spring возвращает 400 через стандартный resolver. Если `BindingResult` объявлен сразу после валидируемого аргумента, метод получает управление и может сам сформировать ответ. Вложенные объекты требуют `@Valid` на поле, а ограничения на `@RequestParam`/`@PathVariable` обычно включаются через `@Validated` на классе. Группы валидации позволяют разные правила для create/update, но усложняют API; бизнес-правила всё равно должны проверяться в сервисе.",
+        "level": 3
+      },
+      {
+        "question": "Чем filter, interceptor и @ControllerAdvice отличаются по месту применения?",
+        "answer": "Filter — часть Servlet API, выполняется до и после `DispatcherServlet` для всех запросов, умеет менять request/response, работать с security, CORS и логированием, но не знает о выбранном контроллере. HandlerInterceptor вызывается внутри MVC до/после handler-а и после завершения запроса, видит `HandlerMethod` и может использовать атрибуты запроса; он не обрабатывает исключения так, как advice. `@ControllerAdvice` с `@ExceptionHandler` перехватывает исключения контроллеров и формирует HTTP-ответ, а с `@ModelAttribute`/`@InitBinder` влияет на binding. Для сквозной аутентификации и трассировки обычно нужен filter, для проверки прав на метод — interceptor/security, для единого формата ошибок — advice.",
+        "level": 3
+      }
+    ],
+    "related": [
+      "spring-ioc",
+      "spring-testing",
+      "arch-api-versioning"
+    ],
+    "practiceProblemIds": []
+  },
+  {
+    "id": "spring-testing",
+    "title": "Тестирование Spring: slice-тесты, Testcontainers и @Transactional",
+    "section": "spring",
+    "levels": [
+      3,
+      4
+    ],
+    "summary": "Slice-тесты против @SpringBootTest, Testcontainers, кеширование контекста и подводные камни тестов с @Transactional.",
+    "prerequisites": [
+      "spring-ioc",
+      "spring-mvc"
+    ],
+    "tags": [
+      "spring",
+      "testing",
+      "testcontainers",
+      "integration-tests"
+    ],
+    "sections": [
+      {
+        "heading": "Определение",
+        "body": "Тестирование Spring-приложения делится на unit-тесты без контейнера, slice-тесты с ограниченным набором auto-configuration (`@WebMvcTest`, `@DataJpaTest`, `@JsonTest`) и интеграционные тесты с полным контекстом (`@SpringBootTest`).\n\nTestcontainers поднимает реальные зависимости (PostgreSQL, Kafka, Redis) в Docker, чтобы проверять поведение, близкое к production. Выбор уровня — компромисс между скоростью, изоляцией и достоверностью."
+      },
+      {
+        "heading": "Зачем это нужно",
+        "body": "Unit-тесты быстрые, но не проверяют wiring, сериализацию, SQL и транзакции. Полный контекст на каждый тест медленный и хрупкий. Slice-тесты дают середину: MVC-инфраструктура без БД или JPA без web-слоя.\n\nTestcontainers закрывает разрыв между H2 и реальной СУБД, особенно для диалекта, блокировок, JSONB и миграций. Правильный набор тестов ловит регрессии, не превращая CI в многочасовой прогон. Пирамида начинается с быстрых unit-тестов, дополняется slice-тестами и небольшим числом интеграционных сценариев на реальных границах."
+      },
+      {
+        "heading": "Как это работает",
+        "body": "`@SpringBootTest` загружает `ApplicationContext`; `webEnvironment=RANDOM_PORT` поднимает реальный сервер, `MOCK` — MockMvc без порта. `@WebMvcTest(OrderController.class)` включает MVC, Jackson и advice, но не сервисы: их заменяют `@MockitoBean` (в Boot 3.4+; ранее `@MockBean`). `@DataJpaTest` включает JPA, DataSource и транзакционный менеджер, по умолчанию подставляет embedded DB и откатывает тест; для реальной БД ставят `@AutoConfigureTestDatabase(replace = NONE)` и Testcontainers.\n\nTestcontainers: `@Testcontainers` + static `@Container`, `@ServiceConnection` (Boot 3.1+) автоматически настраивает datasource, `@DynamicPropertySource` — универсальный вариант. Контейнер делают static для переиспользования; нужна корректная wait strategy. Контекст Spring кешируется по конфигурации: одинаковые `@SpringBootTest` + `@MockitoBean` переиспользуют контекст, а `@DirtiesContext` его ломает и замедляет прогон.\n\n**Транзакционные тесты**: `@Transactional` на тесте откатывает изменения, но скрывает реальный commit/flush, поведение `REQUIRES_NEW`, ограничения БД и ошибки, видимые только после commit. Для интеграционных сценариев иногда лучше отключить тестовую транзакцию и чистить данные явно."
+      },
+      {
+        "heading": "Практический пример",
+        "body": "```java\n@SpringBootTest\n@Testcontainers\nclass OrderRepositoryIT {\n    @Container\n    @ServiceConnection\n    static PostgreSQLContainer<?> postgres =\n            new PostgreSQLContainer<>(\"postgres:16-alpine\");\n\n    @Autowired\n    OrderRepository orders;\n\n    @Test\n    void findsOrdersByStatus() {\n        orders.save(new Order(Status.NEW));\n        assertThat(orders.findByStatus(Status.NEW)).hasSize(1);\n    }\n\n    @AfterEach\n    void cleanUp() {\n        orders.deleteAll();\n    }\n}\n```\n\nЗдесь проверяется реальный PostgreSQL, а не H2: SQL, constraints и поведение драйвера ближе к production. `@ServiceConnection` связывает контейнер с `DataSource` без ручного `@DynamicPropertySource`. `@AfterEach` очищает состояние, потому что тест не обёрнут в транзакцию и данные действительно коммитятся. Для Kafka или Redis аналогично поднимают контейнер и ждут готовности через wait strategy, а не `Thread.sleep`."
+      },
+      {
+        "heading": "Типичные ошибки",
+        "body": "- `@SpringBootTest` для каждого unit-теста: медленный CI и лишняя зависимость от контекста.\n- Замена сервисов через `@MockBean`/`@MockitoBean` в таком количестве, что тест перестаёт проверять wiring.\n- Мокирование класса, который тестируется, вместо его зависимостей.\n- `@Transactional` на тесте, который скрывает commit, flush, `REQUIRES_NEW` и нарушения constraints.\n- Использование H2 для SQL, специфичного для PostgreSQL/MySQL.\n- Общие данные и зависимость тестов от порядка выполнения.\n- Фиксированные порты и `Thread.sleep` вместо wait strategy/Awaitility.\n- `@DirtiesContext` без необходимости: контекст пересоздаётся, кеш теряется.\n- Testcontainers без Docker в CI или без ограничения ресурсов."
+      },
+      {
+        "heading": "Ограничения и компромиссы",
+        "body": "Testcontainers требует Docker и ресурсов CI, увеличивает время старта и может быть нестабильным при неправильных wait strategy. Реальная СУБД всё равно не равна production-кластеру: версия, настройки, сеть и данные отличаются.\n\nSlice-тесты быстрые, но не проверяют полную сборку контекста и взаимодействие слоёв; полный `@SpringBootTest` не тестирует реальные HTTP-клиенты и внешние системы, если они замокированы. Кеш контекста экономит время, но легко разрушается разными `@MockitoBean` и `@DirtiesContext`. Для внешних API нужны contract-тесты, для асинхронных сценариев — Awaitility и явные таймауты. Тестовая стратегия — это баланс, а не максимальное покрытие одним типом тестов."
+      }
+    ],
+    "questions": [
+      {
+        "question": "Когда использовать slice-тест, а когда @SpringBootTest?",
+        "answer": "Slice-тест выбирают, когда нужно проверить один слой с его инфраструктурой: `@WebMvcTest` для контроллеров, сериализации и advice, `@DataJpaTest` для репозиториев и SQL, `@JsonTest` для JSON-маппинга. Он быстрее, изолированнее и точнее показывает, где сломалось. `@SpringBootTest` нужен для сценариев, где важна полная сборка контекста, взаимодействие сервисов, транзакции и конфигурация приложения; его стоит держать для небольшого числа интеграционных тестов. `@SpringBootTest` с `webEnvironment=RANDOM_PORT` проверяет реальный HTTP-стек, а `MOCK` — MockMvc без сети. Если тест можно написать без Spring, лучше сделать unit-тест: контейнер не должен быть обязательным условием проверки бизнес-логики.",
+        "level": 3
+      },
+      {
+        "question": "Почему @Transactional на тесте может скрывать ошибки?",
+        "answer": "Тестовая транзакция откатывает изменения после теста, поэтому многие проблемы не проявляются: код может не выполнить commit/flush, нарушение constraint обнаружится позже, `REQUIRES_NEW` зафиксирует данные вне тестовой транзакции, а другой поток может не увидеть незакоммиченные изменения. Lazy loading и кеш первого уровня тоже ведут себя иначе, чем в реальном запросе. В результате тест зелёный, а production падает на commit или на параллельном доступе. Для репозиторных тестов откат удобен, но для сценариев с транзакционными границами лучше отключить тестовую транзакцию, использовать `@Commit`/`TestTransaction` осознанно и чистить данные явно. Проверяйте хотя бы один путь с реальным commit.",
+        "level": 4
+      },
+      {
+        "question": "Зачем нужны Testcontainers, если есть H2 и @DataJpaTest?",
+        "answer": "H2 удобна и быстра, но это другая СУБД: диалект SQL, функции, типы, ограничения, блокировки и поведение транзакций отличаются от PostgreSQL или MySQL. Тесты на H2 могут проходить, а production-запрос падать из-за JSONB, `ON CONFLICT`, специфического синтаксиса или уровня изоляции. Testcontainers поднимает реальный образ БД и позволяет проверить миграции, constraints, драйвер и диалект Hibernate. Цена — Docker, время старта и ресурсы; поэтому такие тесты делают интеграционными, переиспользуют контейнер и применяют wait strategy. Для быстрых unit-тестов репозиториев H2 может остаться, но ключевые SQL-сценарии лучше проверять на реальной СУБД.",
+        "level": 3
+      }
+    ],
+    "related": [
+      "spring-ioc",
+      "spring-mvc",
+      "spring-transactions"
+    ],
+    "practiceProblemIds": []
+  }
+]

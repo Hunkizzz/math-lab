@@ -1,0 +1,32 @@
+/* Dark palette — professional engineering-IDE feel. */
+.root {
+    -c-bg: #0e1116;
+    -c-bg-alt: #12161d;
+    -c-sidebar: #0b0e13;
+    -c-surface: #161b23;
+    -c-surface-2: #1d232d;
+    -c-hover: #232b37;
+    -c-border: #262e3a;
+    -c-text: #e6edf7;
+    -c-text-soft: #b9c4d4;
+    -c-text-dim: #7d8798;
+    -c-accent: #4cc2ff;
+    -c-accent-hover: #6ccfff;
+    -c-accent-soft: #4cc2ff26;
+    -c-on-accent: #04121b;
+    -c-ok: #4ad08a;
+    -c-ok-soft: #4ad08a22;
+    -c-warn: #f0b429;
+    -c-warn-soft: #f0b42922;
+    -c-danger: #ff6b6b;
+    -c-danger-soft: #ff6b6b22;
+    -c-code-bg: #0b0f14;
+    -c-code-text: #cfe3f5;
+    -c-scroll: #2b3441;
+    -c-scroll-hover: #3a4657;
+    -c-viz-bg: #0f141b;
+    -c-cell: #1c2531;
+    -c-cell-stroke: #334052;
+    -c-muted-cell: #151b24;
+    -c-edge: #4a586b;
+}
