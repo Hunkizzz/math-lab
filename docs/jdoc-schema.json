@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.org/jdoc/document.schema.json",
+  "title": "JDoc document",
+  "type": "object",
+  "required": ["id", "title", "schemaVersion", "blocks"],
+  "additionalProperties": false,
+  "properties": {
+    "id": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$"},
+    "title": {"type": "string", "minLength": 1},
+    "schemaVersion": {"type": "integer", "minimum": 1},
+    "metadata": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "summary": {"type": "string"},
+        "locale": {"type": "string"},
+        "status": {"type": "string"},
+        "source": {"type": "string"},
+        "attributes": {"type": "object", "additionalProperties": {"type": "string"}}
+      }
+    },
+    "tags": {"type": "array", "items": {"type": "string"}},
+    "category": {"type": "string"},
+    "blocks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["type"],
+        "properties": {
+          "type": {
+            "enum": ["heading", "paragraph", "list", "table", "code", "image", "link",
+              "callout", "quote", "collapsible", "embedded", "exercise", "quiz",
+              "action", "adapter"]
+          }
+        }
+      }
+    }
+  }
+}

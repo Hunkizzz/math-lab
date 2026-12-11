@@ -1,0 +1,22 @@
+{
+  "documents": [
+    {
+      "id": "jdoc",
+      "title": "JDoc: документация как интерфейс",
+      "file": "content/jdoc/jdoc.json",
+      "category": "JDoc",
+      "tags": ["documentation", "knowledge", "navigation"],
+      "summary": "Как устроено интегрированное пространство знаний: документы, ссылки, действия и существующий учебный каталог.",
+      "readOnly": true
+    },
+    {
+      "id": "jdoc-authoring",
+      "title": "JDoc: формат документов и блоков",
+      "file": "content/jdoc/authoring.json",
+      "category": "JDoc",
+      "tags": ["documentation", "authoring", "schema"],
+      "summary": "Типы блоков, ссылки, валидация и правила расширения документа.",
+      "readOnly": true
+    }
+  ]
+}

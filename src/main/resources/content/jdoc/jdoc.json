@@ -1,0 +1,119 @@
+{
+  "id": "jdoc",
+  "title": "JDoc: документация как интерфейс",
+  "schemaVersion": 1,
+  "metadata": {
+    "summary": "JDoc объединяет документы, существующий учебный каталог и действия приложения в одном пространстве.",
+    "locale": "ru",
+    "status": "published",
+    "source": "built-in",
+    "attributes": {
+      "audience": "author",
+      "version": "1"
+    }
+  },
+  "tags": ["documentation", "knowledge", "navigation"],
+  "category": "JDoc",
+  "blocks": [
+    {
+      "type": "heading",
+      "id": "overview-heading",
+      "text": "Документация — это не пассивный текст",
+      "level": 1,
+      "anchor": "overview"
+    },
+    {
+      "type": "paragraph",
+      "id": "overview-p",
+      "inlines": [
+        {"type": "text", "text": "JDoc — это "},
+        {"type": "bold", "text": "интегрированная среда знаний"},
+        {"type": "text", "text": ": ссылки, примеры, упражнения и действия приложения живут в одном документе. Ссылки адресуют стабильные ID, а не пути к файлам."}
+      ]
+    },
+    {
+      "type": "callout",
+      "id": "callout-principle",
+      "variant": "accent",
+      "title": "Главный принцип",
+      "body": [
+        {"type": "text", "text": "JSON хранит данные, а исполняемая логика остаётся в зарегистрированных действиях приложения. Документ не может выполнить произвольный Java-код."}
+      ]
+    },
+    {
+      "type": "heading",
+      "id": "existing-heading",
+      "text": "Существующий каталог уже внутри",
+      "level": 2,
+      "anchor": "existing"
+    },
+    {
+      "type": "paragraph",
+      "id": "existing-p",
+      "inlines": [
+        {"type": "text", "text": "Темы и задачи не переписаны в новый формат: адаптер читает реальные JSON-модели и строит документ при открытии. Например, тема Java Core:"}
+      ]
+    },
+    {
+      "type": "adapter",
+      "id": "adapter-topic",
+      "sourceType": "topic",
+      "sourceId": "java-core-oop",
+      "title": "ООП: инкапсуляция, наследование, полиморфизм"
+    },
+    {
+      "type": "action",
+      "id": "action-problem",
+      "label": "Открыть задачу Two Sum в тренажёре",
+      "actionId": "app.open-problem",
+      "arguments": {"id": "two-sum"},
+      "variant": "primary"
+    },
+    {
+      "type": "action",
+      "id": "action-math",
+      "label": "Открыть математическую лабораторию",
+      "actionId": "app.open-math-lab",
+      "arguments": {},
+      "variant": "ghost"
+    },
+    {
+      "type": "table",
+      "id": "table-parts",
+      "caption": "Слои JDoc",
+      "headers": ["Слой", "Ответственность"],
+      "rows": [
+        ["model", "Типизированные документы, блоки и inline-элементы"],
+        ["storage", "JSON-файлы, manifest, ассеты и кэш"],
+        ["engine", "Ссылки, якоря, backlinks, поиск и действия"],
+        ["viewer", "JavaFX-навигация, вкладки и renderer registry"]
+      ]
+    },
+    {
+      "type": "quiz",
+      "id": "quiz-refs",
+      "question": "Чем документные ссылки отличаются от путей к файлам?",
+      "options": [
+        "Они привязаны к стабильному ID документа",
+        "Они всегда открывают новое окно",
+        "Они хранят HTML",
+        "Они выполняют JavaScript"
+      ],
+      "correctIndex": 0,
+      "explanation": "Ссылка использует ID и не ломается при перемещении JSON-файла."
+    },
+    {
+      "type": "link",
+      "id": "link-authoring",
+      "text": "Формат документов и блоков",
+      "target": {"documentId": "jdoc-authoring", "anchor": null},
+      "url": null
+    },
+    {
+      "type": "embedded",
+      "id": "embedded-authoring",
+      "document": {"documentId": "jdoc-authoring", "anchor": "overview"},
+      "compact": true
+    }
+  ]
+}

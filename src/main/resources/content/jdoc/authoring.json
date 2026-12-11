@@ -1,0 +1,112 @@
+{
+  "id": "jdoc-authoring",
+  "title": "JDoc: формат документов и блоков",
+  "schemaVersion": 1,
+  "metadata": {
+    "summary": "Структура документа, обязательные блоки и правила расширения.",
+    "locale": "ru",
+    "status": "published",
+    "source": "built-in",
+    "attributes": {
+      "audience": "author"
+    }
+  },
+  "tags": ["documentation", "authoring", "schema"],
+  "category": "JDoc",
+  "blocks": [
+    {
+      "type": "heading",
+      "id": "overview",
+      "text": "Документ",
+      "level": 1,
+      "anchor": "overview"
+    },
+    {
+      "type": "paragraph",
+      "id": "p1",
+      "inlines": [
+        {"type": "text", "text": "Документ имеет стабильный ID, заголовок, версию схемы, метаданные, теги, категорию и упорядоченный список блоков."}
+      ]
+    },
+    {
+      "type": "heading",
+      "id": "blocks",
+      "text": "Блоки",
+      "level": 2,
+      "anchor": "blocks"
+    },
+    {
+      "type": "list",
+      "id": "block-list",
+      "ordered": false,
+      "items": [
+        {"text": "heading, paragraph, list, table, code, image, link"},
+        {"text": "callout, quote, collapsible"},
+        {"text": "embedded, exercise, quiz, action, adapter"}
+      ]
+    },
+    {
+      "type": "code",
+      "id": "code-format",
+      "language": "json",
+      "code": "{\n  \"id\": \"my-document\",\n  \"title\": \"Заголовок\",\n  \"schemaVersion\": 1,\n  \"blocks\": [{\"type\": \"paragraph\", \"id\": \"p1\", \"inlines\": [{\"type\": \"text\", \"text\": \"...\"}]}]\n}"
+    },
+    {
+      "type": "heading",
+      "id": "extension",
+      "text": "Как добавить новый блок",
+      "level": 2,
+      "anchor": "extension"
+    },
+    {
+      "type": "paragraph",
+      "id": "p2",
+      "inlines": [
+        {"type": "text", "text": "Добавьте вариант в sealed-иерархию Block, зарегистрируйте имя в @JsonSubTypes и обработчик в RendererRegistry. Остальной pipeline не меняется."}
+      ]
+    },
+    {
+      "type": "collapsible",
+      "id": "collapse-validate",
+      "title": "Валидация и сохранение",
+      "open": false,
+      "blocks": [
+        {
+          "type": "paragraph",
+          "id": "p3",
+          "inlines": [
+            {"type": "text", "text": "Перед сохранением проверяются ID, схема, повторяющиеся якоря, ссылки, действия, ассеты и структура квиза. Документ с ошибками не записывается."}
+          ]
+        }
+      ]
+    },
+    {
+      "type": "callout",
+      "id": "c1",
+      "variant": "warning",
+      "title": "Совместимость",
+      "body": [
+        {"type": "text", "text": "Не переписывайте существующие JSON-модели. Для доменных сущностей используйте adapter-блок или ссылку на problem:/topic:."}
+      ]
+    },
+    {
+      "type": "table",
+      "id": "table-refs",
+      "caption": "Ссылки",
+      "headers": ["Форма", "Пример"],
+      "rows": [
+        ["Документ", "jdoc:jdoc-authoring"],
+        ["Якорь", "jdoc:jdoc-authoring#blocks"],
+        ["Сущность", "topic:java-core-oop"],
+        ["Задача", "problem:two-sum"]
+      ]
+    },
+    {
+      "type": "link",
+      "id": "back",
+      "text": "Назад к обзору JDoc",
+      "target": {"documentId": "jdoc", "anchor": "overview"},
+      "url": null
+    }
+  ]
+}

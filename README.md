@@ -28,7 +28,7 @@
 
 ```bash
 ./gradlew run      # запуск приложения
-./gradlew test     # тесты (166 тестов, 4 пропускаются без Docker)
+./gradlew test     # тесты (183 теста, 4 пропускаются без Docker)
 ./gradlew headlessUiTest  # TestFX-сценарий на Monocle (входит в build)
 ./gradlew build    # сборка + тесты + headless TestFX + distZip
 ```
@@ -57,9 +57,19 @@ Windows:
 ## Что внутри
 
 ### Разделы
-Dashboard · Learning Path · Algorithms · **Sandbox** · Java Core · Collections · JVM · Concurrency ·
+Dashboard · Learning Path · **JDoc** · Algorithms · **Sandbox** · Java Core · Collections · JVM · Concurrency ·
 Spring · Databases · Messaging · Distributed Systems · Kubernetes & SRE · System Design ·
 Software Architecture · Mathematics · Mock Interviews · Progress & Analytics · Review Queue.
+
+### JDoc
+
+JDoc — встроенное пространство знаний: документы с блоками, ссылками, якорями, backlinks,
+полнотекстовым поиском, вкладками и действиями приложения. Существующие темы и задачи
+доступны через read-only адаптеры (`topic:<id>`, `problem:<id>`), а пользовательские
+документы редактируются в JDoc Studio и хранятся отдельно от прогресса.
+
+Подробнее: [архитектура](docs/jdoc-architecture.md) · [формат и расширение](docs/jdoc.md) ·
+[JSON Schema](docs/jdoc-schema.json).
 
 ### Интерактивные лаборатории
 
@@ -195,7 +205,7 @@ org.example.interviewlab
 
 ## Тесты и качество
 
-`./gradlew test` запускает 166 тестов (4 пропускаются без Docker), а `./gradlew headlessUiTest`
+`./gradlew test` запускает 183 теста (4 пропускаются без Docker), а `./gradlew headlessUiTest`
 добавляет полноценный TestFX-сценарий на Monocle (он же выполняется в `build` через `check`):
 
 - **все 99 эталонных решений** компилируются и проходят собственные тесты через тот же harness,

@@ -1,5 +1,6 @@
 plugins {
     application
+    checkstyle
 }
 
 group = "org.example"
@@ -97,6 +98,18 @@ tasks.named<JavaExec>("run") {
 tasks.withType<JavaCompile>().configureEach {
     options.encoding = "UTF-8"
     options.compilerArgs.add("-Xlint:deprecation")
+}
+
+checkstyle {
+    toolVersion = "10.21.0"
+    configFile = file("config/checkstyle/checkstyle.xml")
+}
+
+tasks.named<Checkstyle>("checkstyleMain") {
+    source = fileTree("src/main/java/org/example/interviewlab/jdoc")
+}
+tasks.named<Checkstyle>("checkstyleTest") {
+    source = fileTree("src/test/java/org/example/interviewlab/jdoc")
 }
 
 tasks.withType<Test>().configureEach {

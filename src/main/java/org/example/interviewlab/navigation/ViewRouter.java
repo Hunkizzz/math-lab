@@ -133,6 +133,10 @@ public final class ViewRouter {
             case "math-lab" -> new Navigator.Navigation(route,
                     new MathematicsLabView(context, navigator).build(), I18n.tr("title.math-lab"),
                     "Матрицы, пределы, Тейлор, интегралы, CAS, notebook");
+            case "jdoc" -> new Navigator.Navigation(route,
+                    new org.example.interviewlab.jdoc.ui.JDocView(context, navigator).build(),
+                    I18n.tr("title.jdoc"),
+                    "Документы, связи, поиск и действия приложения");
             case "interviews" -> new Navigator.Navigation(route,
                     new InterviewsView(context, navigator).build(), I18n.tr("title.interviews"),
                     "Таймер, теория, проектирование и живой код");
