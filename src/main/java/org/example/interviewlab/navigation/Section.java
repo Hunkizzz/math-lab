@@ -11,6 +11,7 @@ import java.util.List;
  */
 public enum Section {
     DASHBOARD("dashboard", "section.dashboard", "group.overview", "▦"),
+    JDOC("jdoc", "section.jdoc", "group.overview", "▤"),
     LEARNING_PATH("path", "section.path", "group.overview", "⇢"),
     ALGORITHMS("algorithms", "section.algorithms", "group.practice", "◆"),
     SANDBOX("sandbox", "section.sandbox", "group.practice", "⌘"),

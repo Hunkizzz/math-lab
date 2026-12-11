@@ -2,6 +2,8 @@
 .root {
     -c-bg: #f6f8fb;
     -c-bg-alt: #ffffff;
+    -c-jdoc-bg: #e4eaf2;
+    -c-jdoc-surface: #eef2f7;
     -c-sidebar: #eef2f8;
     -c-surface: #ffffff;
     -c-surface-2: #f2f5fa;

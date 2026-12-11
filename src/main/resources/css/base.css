@@ -912,3 +912,92 @@ h1, .h1 {
     -fx-font-size: 10px;
     -fx-font-weight: bold;
 }
+
+.jdoc-workspace,
+.jdoc-studio {
+    -fx-background-color: -c-jdoc-bg;
+}
+
+.jdoc-workspace .tab-pane > .tab-content-area {
+    -fx-background-color: -c-jdoc-bg;
+}
+
+.jdoc-workspace .card,
+.jdoc-workspace .card-flat,
+.jdoc-workspace .text-area,
+.jdoc-workspace .text-area .content {
+    -fx-background-color: -c-jdoc-surface;
+}
+
+.jdoc-toolbar {
+    -fx-background-color: -c-jdoc-surface;
+    -fx-border-color: #22303d;
+    -fx-border-width: 0 0 1 0;
+}
+
+/* Keep the JDoc tab in the same visual family as the workspace instead of a bright selected tab. */
+.jdoc-workspace .tab:selected {
+    -fx-background-color: -c-jdoc-surface;
+    -fx-background-radius: 0;
+    -fx-border-color: transparent transparent #2f7ba8 transparent;
+    -fx-border-width: 0 0 2 0;
+}
+
+.jdoc-workspace .tab:selected .tab-label {
+    -fx-text-fill: #d7e2ee;
+    -fx-font-weight: normal;
+}
+
+.jdoc-workspace .callout-accent,
+.jdoc-workspace .callout-info {
+    -fx-background-color: -c-bg-alt;
+    -fx-border-color: -c-border;
+}
+
+.jdoc-status {
+    -fx-background-color: #0f151d;
+    -fx-border-color: #22303d;
+    -fx-border-width: 1 0 0 0;
+}
+
+.jdoc-quote {
+    -fx-border-color: #2f7ba8;
+    -fx-border-width: 0 0 0 3;
+    -fx-padding: 4 0 4 10;
+}
+
+.callout-info {
+    -fx-border-color: #2f7ba8;
+    -fx-border-width: 1 1 1 3;
+}
+
+.callout-warning {
+    -fx-border-color: #b9892f;
+    -fx-border-width: 1 1 1 3;
+}
+
+.callout-accent {
+    -fx-border-color: #6b5bd6;
+    -fx-border-width: 1 1 1 3;
+}
+
+.callout-danger {
+    -fx-border-color: #a84b4b;
+    -fx-border-width: 1 1 1 3;
+}
+
+.jdoc-toc-link {
+    -fx-background-color: transparent;
+    -fx-text-fill: #b8c7d9;
+    -fx-padding: 3 4 3 4;
+}
+
+.jdoc-toc-link:hover {
+    -fx-background-color: #16212d;
+    -fx-text-fill: #8fdcff;
+}
+
+.ok-text {
+    -fx-text-fill: #62c98d;
+}
+
